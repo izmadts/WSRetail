@@ -223,6 +223,16 @@ class PurchaseService
                 $stockable->save();
                 $label = $item->product_variant_id ? $stockable->label : $stockable->name;
                 Log::info("Stock increased for product: {$label} (+{$item->quantity})");
+
+                // A use_shared_stock product is always purchased directly
+                // (product_variant_id null - see IntegrationImportService/
+                // admin purchase form), never via a variant, so $stockable
+                // is the Product here; refresh its packaging variants'
+                // materialized stock (see Product::syncSharedStockVariants)
+                // so the new bulk stock shows up under each packet size too.
+                if ($stockable instanceof Product && $stockable->use_shared_stock) {
+                    $stockable->syncSharedStockVariants();
+                }
             }
         }
     }
@@ -239,6 +249,10 @@ class PurchaseService
                 $stockable->current_stock -= $item->quantity;
                 $stockable->save();
                 Log::info("Stock reversed for product: {$label} (-{$item->quantity})");
+
+                if ($stockable instanceof Product && $stockable->use_shared_stock) {
+                    $stockable->syncSharedStockVariants();
+                }
             }
         }
     }

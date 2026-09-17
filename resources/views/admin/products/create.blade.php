@@ -67,10 +67,10 @@
                 </div>
 
                 <!-- Purchase Price -->
-                <div x-show="!hasVariants">
+                <div x-show="!hasVariants || useSharedStock">
                     <label class="block text-sm font-medium text-gray-700 mb-1">
-                        Purchase Price <span class="text-red-500">*</span>
-                        <x-help-tooltip>Your cost to acquire one unit. Selling below this on a Sale shows a "below cost" warning there, so keep this current when your buying price changes.</x-help-tooltip>
+                        Purchase Price <span x-show="!useSharedStock" class="text-red-500">*</span>
+                        <x-help-tooltip>Your cost to acquire one base unit of the bulk stock (e.g. per kg). Selling below this on a Sale shows a "below cost" warning there, so keep this current when your buying price changes. Each variant/packaging size has its own separate price below instead - this is only what values the shared bulk stock itself.</x-help-tooltip>
                     </label>
                     <input type="number" name="purchase_price" id="purchase_price" value="{{ old('purchase_price', 0) }}" :required="!hasVariants"
                         class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 @error('purchase_price') border-red-500 @enderror"
@@ -103,10 +103,10 @@
                 </div>
 
                 <!-- Current Stock -->
-                <div x-show="!hasVariants">
+                <div x-show="!hasVariants || useSharedStock">
                     <label class="block text-sm font-medium text-gray-700 mb-1">
-                        Current Stock
-                        <x-help-tooltip>Your opening quantity on hand for this product - this is the only place you can set it directly. From here on, stock only changes through actual sales, purchases, returns, or stock adjustments, each leaving its own audit trail; you won't be able to edit this number directly once the product exists.</x-help-tooltip>
+                        <span x-text="useSharedStock ? 'Current Bulk Stock' : 'Current Stock'"></span>
+                        <x-help-tooltip>Your opening quantity on hand for this product - this is the only place you can set it directly. From here on, stock only changes through actual sales, purchases, returns, or stock adjustments, each leaving its own audit trail; you won't be able to edit this number directly once the product exists. For packaging variants, this is the shared bulk quantity every packet size is portioned out of.</x-help-tooltip>
                     </label>
                     <input type="number" name="current_stock" value="{{ old('current_stock', 0) }}"
                         class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 @error('current_stock') border-red-500 @enderror"
@@ -115,7 +115,7 @@
                 </div>
 
                 <!-- Min Stock Level -->
-                <div x-show="!hasVariants">
+                <div x-show="!hasVariants || useSharedStock">
                     <label class="block text-sm font-medium text-gray-700 mb-1">
                         Min Stock Level
                         <x-help-tooltip>Once Current Stock falls to or below this, the product is flagged as low stock wherever that's shown (e.g. a low-stock list/report) - it doesn't block any sale by itself.</x-help-tooltip>
@@ -127,7 +127,7 @@
                 </div>
 
                 <!-- Max Stock Level -->
-                <div x-show="!hasVariants">
+                <div x-show="!hasVariants || useSharedStock">
                     <label class="block text-sm font-medium text-gray-700 mb-1">
                         Max Stock Level
                         <x-help-tooltip>Your ceiling for how much of this to keep on hand. Once Current Stock goes above it, the product shows an "Overstocked" flag on this list and its detail page - a visual warning only, it doesn't block a purchase or stock adjustment from pushing stock higher. Leave at 0 for no ceiling.</x-help-tooltip>
@@ -171,6 +171,18 @@
                         <span class="font-medium text-gray-800">This product has variants (Size, Color, Storage...)</span>
                     </label>
                     <p class="text-xs text-gray-500 mb-3">Use this for clothing (Size/Color), mobile shops (Color/Storage), restaurant items with sizes, or any product sold in more than one option - each variant gets its own price, stock, and barcode.</p>
+
+                    <label class="flex items-center gap-2 mb-1 cursor-pointer" x-show="hasVariants" x-cloak>
+                        <input type="checkbox" name="use_shared_stock" value="1" x-model="useSharedStock"
+                               class="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded">
+                        <span class="font-medium text-gray-800">Variants are packaging sizes of one bulk stock (repacking)</span>
+                    </label>
+                    <p class="text-xs text-gray-500 mb-3" x-show="hasVariants" x-cloak>
+                        Use this when you buy/stock this product loose in one base unit (e.g. kg of loose coriander powder) and sell it repacked into fixed sizes (100g, 200g, 1kg...). Stock is tracked <strong>only</strong> at the base unit below - each variant just needs a conversion factor (how much of the base unit one of it holds) and its own price; its "available stock" is then computed automatically and stays in sync with every purchase/sale, no manual per-variant stock entry. Leave unchecked for independently-stocked variants (e.g. clothing Size/Color, where a Large selling out shouldn't affect Small).
+                    </p>
+                    <p class="text-xs text-amber-600 mb-3" x-show="hasVariants && useSharedStock" x-cloak>
+                        This can't be changed once the product is saved - decide it now.
+                    </p>
 
                     <div x-show="hasVariants" x-cloak class="bg-gray-50 rounded-xl p-4 space-y-4">
 
@@ -234,9 +246,13 @@
                                 <span>Sale</span>
                                 <input type="number" x-model.number="bulk.sale_price" step="0.01" class="w-20 px-2 py-1 border border-gray-300 rounded">
                                 <button type="button" @click="bulkApply('sale_price')" class="px-2 py-1 bg-gray-200 rounded hover:bg-gray-300">Apply</button>
-                                <span>Stock</span>
-                                <input type="number" x-model.number="bulk.stock" step="0.01" class="w-20 px-2 py-1 border border-gray-300 rounded">
-                                <button type="button" @click="bulkApply('stock')" class="px-2 py-1 bg-gray-200 rounded hover:bg-gray-300">Apply</button>
+                                <template x-if="!useSharedStock">
+                                    <span class="contents">
+                                        <span>Stock</span>
+                                        <input type="number" x-model.number="bulk.stock" step="0.01" class="w-20 px-2 py-1 border border-gray-300 rounded">
+                                        <button type="button" @click="bulkApply('stock')" class="px-2 py-1 bg-gray-200 rounded hover:bg-gray-300">Apply</button>
+                                    </span>
+                                </template>
                             </div>
 
                             <div class="overflow-x-auto bg-white rounded-lg border border-gray-200">
@@ -249,7 +265,11 @@
                                             <th class="p-2 text-left">Purchase</th>
                                             <th class="p-2 text-left">Sale</th>
                                             <th class="p-2 text-left">Wholesale</th>
-                                            <th class="p-2 text-left">Stock</th>
+                                            <th class="p-2 text-left" x-show="useSharedStock">
+                                                Conversion Factor
+                                                <x-help-tooltip>How much of the base unit above one of this equals (e.g. base unit kg, this variant a 100g packet -> 0.1).</x-help-tooltip>
+                                            </th>
+                                            <th class="p-2 text-left" x-text="useSharedStock ? 'Available (auto)' : 'Stock'"></th>
                                             <th class="p-2"></th>
                                         </tr>
                                     </thead>
@@ -262,7 +282,17 @@
                                                 <td class="p-1"><input type="number" x-model.number="v.purchase_price" step="0.01" class="w-20 px-1.5 py-1 border border-gray-300 rounded"></td>
                                                 <td class="p-1"><input type="number" x-model.number="v.sale_price" step="0.01" class="w-20 px-1.5 py-1 border border-gray-300 rounded"></td>
                                                 <td class="p-1"><input type="number" x-model.number="v.wholesale_price" step="0.01" class="w-20 px-1.5 py-1 border border-gray-300 rounded"></td>
-                                                <td class="p-1"><input type="number" x-model.number="v.stock" step="0.01" class="w-16 px-1.5 py-1 border border-gray-300 rounded"></td>
+                                                <td class="p-1" x-show="useSharedStock">
+                                                    <input type="number" x-model.number="v.conversion_factor" step="0.0001" min="0.0001" placeholder="e.g. 0.1" class="w-20 px-1.5 py-1 border border-gray-300 rounded">
+                                                </td>
+                                                <td class="p-1">
+                                                    <template x-if="useSharedStock">
+                                                        <span class="text-gray-500" x-text="availableStockPreview(v)"></span>
+                                                    </template>
+                                                    <template x-if="!useSharedStock">
+                                                        <input type="number" x-model.number="v.stock" step="0.01" class="w-16 px-1.5 py-1 border border-gray-300 rounded">
+                                                    </template>
+                                                </td>
                                                 <td class="p-1 text-center"><button type="button" @click="removeVariant(i)" class="text-red-500 hover:text-red-700"><i class="fas fa-trash"></i></button></td>
                                             </tr>
                                         </template>
@@ -323,6 +353,7 @@
 function productVariantBuilder() {
     return {
         hasVariants: {{ old('has_variants') ? 'true' : 'false' }},
+        useSharedStock: {{ old('use_shared_stock') ? 'true' : 'false' }},
         allAttributes: [],
         selectedAttributes: [],
         attributeToAdd: '',
@@ -343,6 +374,7 @@ function productVariantBuilder() {
             if (!this.hasVariants) {
                 this.variants = [];
                 this.selectedAttributes = [];
+                this.useSharedStock = false;
             }
         },
 
@@ -443,10 +475,22 @@ function productVariantBuilder() {
                 purchase_price: basePurchase,
                 sale_price: baseSale,
                 wholesale_price: baseWholesale,
+                conversion_factor: null,
+                // Only a preview when useSharedStock - the server always
+                // recomputes the real value from current_stock right after
+                // save (Product::syncSharedStockVariants), so this initial
+                // number only matters for plain independently-stocked
+                // variants.
                 stock: 0,
                 min_stock_level: 0,
                 max_stock_level: 0,
             }));
+        },
+
+        availableStockPreview(v) {
+            const base = parseFloat(document.getElementById('current_stock')?.value || 0) || 0;
+            const factor = parseFloat(v.conversion_factor || 0) || 0;
+            return factor > 0 ? (base / factor).toFixed(2) : '—';
         },
 
         removeVariant(i) {

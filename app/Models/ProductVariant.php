@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 class ProductVariant extends Model
 {
     protected $fillable = [
-        'product_id', 'sku', 'barcode', 'label',
+        'product_id', 'sku', 'barcode', 'label', 'conversion_factor',
         'purchase_price', 'sale_price', 'wholesale_price',
         'current_stock', 'min_stock_level', 'max_stock_level',
         'image', 'is_active',
@@ -20,6 +20,7 @@ class ProductVariant extends Model
         'current_stock' => 'decimal:2',
         'min_stock_level' => 'decimal:2',
         'max_stock_level' => 'decimal:2',
+        'conversion_factor' => 'decimal:4',
         'is_active' => 'boolean',
     ];
 

@@ -67,10 +67,10 @@
                 </div>
 
                 <!-- Purchase Price -->
-                <div x-show="!hasVariants">
+                <div x-show="!hasVariants || useSharedStock">
                     <label class="block text-sm font-medium text-gray-700 mb-1">
-                        Purchase Price <span class="text-red-500">*</span>
-                        <x-help-tooltip>Your cost to acquire one unit. Selling below this on a Sale shows a "below cost" warning there, so keep this current when your buying price changes.</x-help-tooltip>
+                        Purchase Price <span x-show="!useSharedStock" class="text-red-500">*</span>
+                        <x-help-tooltip>Your cost to acquire one unit (for a shared-stock product, per base unit of the bulk pool - e.g. per kg). Selling below this on a Sale shows a "below cost" warning there, so keep this current when your buying price changes.</x-help-tooltip>
                     </label>
                     <input type="number" step="0.01" name="purchase_price" value="{{ old('purchase_price', $product->purchase_price) }}" :required="!hasVariants"
                         class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 @error('purchase_price') border-red-500 @enderror"
@@ -103,16 +103,16 @@
                 </div>
 
                 <!-- Current Stock (Readonly) -->
-                <div x-show="!hasVariants">
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Current Stock</label>
-                    <input type="number" step="0.01" name="current_stock" value="{{ old('current_stock', $product->current_stock) }}"
+                <div x-show="!hasVariants || useSharedStock">
+                    <label class="block text-sm font-medium text-gray-700 mb-1" x-text="useSharedStock ? 'Current Bulk Stock' : 'Current Stock'"></label>
+                    <input type="number" step="0.01" name="current_stock" id="current_stock" value="{{ old('current_stock', $product->current_stock) }}"
                         class="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-50 text-gray-600"
                         readonly>
-                    <p class="text-xs text-gray-400 mt-1">Stock can only be changed via purchases/sales</p>
+                    <p class="text-xs text-gray-400 mt-1">Stock can only be changed via purchases/sales<span x-show="useSharedStock"> - every packaging variant's available stock is derived from this one figure</span></p>
                 </div>
 
                 <!-- Min Stock Level -->
-                <div x-show="!hasVariants">
+                <div x-show="!hasVariants || useSharedStock">
                     <label class="block text-sm font-medium text-gray-700 mb-1">
                         Min Stock Level
                         <x-help-tooltip>Once Current Stock falls to or below this, the product is flagged as low stock wherever that's shown (e.g. a low-stock list/report) - it doesn't block any sale by itself.</x-help-tooltip>
@@ -124,7 +124,7 @@
                 </div>
 
                 <!-- Max Stock Level -->
-                <div x-show="!hasVariants">
+                <div x-show="!hasVariants || useSharedStock">
                     <label class="block text-sm font-medium text-gray-700 mb-1">
                         Max Stock Level
                         <x-help-tooltip>Your ceiling for how much of this to keep on hand. Once Current Stock goes above it, the product shows an "Overstocked" flag on this list and its detail page - a visual warning only, it doesn't block a purchase or stock adjustment from pushing stock higher. Leave at 0 for no ceiling.</x-help-tooltip>
@@ -172,6 +172,9 @@
                         <span class="font-medium text-gray-800">This product has variants (Size, Color, Storage...)</span>
                     </label>
                     <p class="text-xs text-gray-500 mb-3" x-show="alreadyHasVariants">Already enabled for this product and can't be turned off here.</p>
+                    <p class="text-xs text-blue-700 mb-3" x-show="useSharedStock">
+                        <i class="fas fa-layer-group mr-1"></i> Variants here are packaging sizes of one shared bulk stock (repacking) - fixed at creation, can't be changed to independently-stocked variants.
+                    </p>
 
                     <div x-show="hasVariants" x-cloak class="bg-gray-50 rounded-xl p-4 space-y-4">
 
@@ -188,7 +191,8 @@
                                             <th class="p-2 text-left">Purchase</th>
                                             <th class="p-2 text-left">Sale</th>
                                             <th class="p-2 text-left">Wholesale</th>
-                                            <th class="p-2 text-left">Stock</th>
+                                            <th class="p-2 text-left" x-show="useSharedStock">Conversion Factor</th>
+                                            <th class="p-2 text-left" x-text="useSharedStock ? 'Available (auto)' : 'Stock'"></th>
                                             <th class="p-2 text-left">Active</th>
                                         </tr>
                                     </thead>
@@ -201,6 +205,9 @@
                                                 <td class="p-1"><input type="number" x-model.number="v.purchase_price" step="0.01" class="w-20 px-1.5 py-1 border border-gray-300 rounded"></td>
                                                 <td class="p-1"><input type="number" x-model.number="v.sale_price" step="0.01" class="w-20 px-1.5 py-1 border border-gray-300 rounded"></td>
                                                 <td class="p-1"><input type="number" x-model.number="v.wholesale_price" step="0.01" class="w-20 px-1.5 py-1 border border-gray-300 rounded"></td>
+                                                <td class="p-1" x-show="useSharedStock">
+                                                    <input type="number" x-model.number="v.conversion_factor" step="0.0001" min="0.0001" class="w-20 px-1.5 py-1 border border-gray-300 rounded">
+                                                </td>
                                                 <td class="p-2 text-gray-500" x-text="v.current_stock"></td>
                                                 <td class="p-1 text-center"><input type="checkbox" x-model="v.is_active"></td>
                                             </tr>
@@ -284,7 +291,8 @@
                                             <th class="p-2 text-left">Purchase</th>
                                             <th class="p-2 text-left">Sale</th>
                                             <th class="p-2 text-left">Wholesale</th>
-                                            <th class="p-2 text-left">Stock</th>
+                                            <th class="p-2 text-left" x-show="useSharedStock">Conversion Factor</th>
+                                            <th class="p-2 text-left" x-text="useSharedStock ? 'Available (auto)' : 'Stock'"></th>
                                             <th class="p-2"></th>
                                         </tr>
                                     </thead>
@@ -297,7 +305,17 @@
                                                 <td class="p-1"><input type="number" x-model.number="v.purchase_price" step="0.01" class="w-20 px-1.5 py-1 border border-gray-300 rounded"></td>
                                                 <td class="p-1"><input type="number" x-model.number="v.sale_price" step="0.01" class="w-20 px-1.5 py-1 border border-gray-300 rounded"></td>
                                                 <td class="p-1"><input type="number" x-model.number="v.wholesale_price" step="0.01" class="w-20 px-1.5 py-1 border border-gray-300 rounded"></td>
-                                                <td class="p-1"><input type="number" x-model.number="v.stock" step="0.01" class="w-16 px-1.5 py-1 border border-gray-300 rounded"></td>
+                                                <td class="p-1" x-show="useSharedStock">
+                                                    <input type="number" x-model.number="v.conversion_factor" step="0.0001" min="0.0001" placeholder="e.g. 0.1" class="w-20 px-1.5 py-1 border border-gray-300 rounded">
+                                                </td>
+                                                <td class="p-1">
+                                                    <template x-if="useSharedStock">
+                                                        <span class="text-gray-500" x-text="availableStockPreview(v)"></span>
+                                                    </template>
+                                                    <template x-if="!useSharedStock">
+                                                        <input type="number" x-model.number="v.stock" step="0.01" class="w-16 px-1.5 py-1 border border-gray-300 rounded">
+                                                    </template>
+                                                </td>
                                                 <td class="p-1 text-center"><button type="button" @click="removeNewVariant(i)" class="text-red-500 hover:text-red-700"><i class="fas fa-trash"></i></button></td>
                                             </tr>
                                         </template>
@@ -363,6 +381,7 @@
         'purchase_price' => (float) $v->purchase_price,
         'sale_price' => (float) $v->sale_price,
         'wholesale_price' => (float) $v->wholesale_price,
+        'conversion_factor' => $v->conversion_factor !== null ? (float) $v->conversion_factor : null,
         'current_stock' => (float) $v->current_stock,
         'is_active' => (bool) $v->is_active,
     ]);
@@ -374,6 +393,10 @@ function productVariantEditor() {
     return {
         alreadyHasVariants: {{ $product->has_variants ? 'true' : 'false' }},
         hasVariants: {{ $product->has_variants ? 'true' : 'false' }},
+        // Fixed at creation (see ProductController::update) - no checkbox
+        // for it here, just carried through as read-only context for the
+        // field visibility/labels above.
+        useSharedStock: {{ $product->use_shared_stock ? 'true' : 'false' }},
         existingVariants: @json($existingVariantsForJs),
         allAttributes: [],
         selectedAttributes: [],
@@ -485,10 +508,17 @@ function productVariantEditor() {
                 purchase_price: 0,
                 sale_price: 0,
                 wholesale_price: 0,
+                conversion_factor: null,
                 stock: 0,
                 min_stock_level: 0,
                 max_stock_level: 0,
             }));
+        },
+
+        availableStockPreview(v) {
+            const base = parseFloat(document.getElementById('current_stock')?.value || 0) || 0;
+            const factor = parseFloat(v.conversion_factor || 0) || 0;
+            return factor > 0 ? (base / factor).toFixed(2) : '—';
         },
 
         removeNewVariant(i) {

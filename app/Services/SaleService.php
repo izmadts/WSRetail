@@ -181,56 +181,101 @@ class SaleService
     // =============================================
 
     /**
-     * A variant line item's stock lives on the ProductVariant row, not the
-     * parent Product - resolves and locks whichever one actually holds the
-     * quantity for this item.
+     * A variant line item's stock normally lives on the ProductVariant row,
+     * not the parent Product - resolves and locks whichever one actually
+     * holds the quantity for this item.
+     *
+     * Exception: a use_shared_stock product's variant (a packaging size
+     * portioned out of one bulk pool - e.g. a 100g packet of loose
+     * coriander powder bought/stocked only in kg) has no stock of its own.
+     * Selling it really draws down the PARENT PRODUCT's stock, scaled by
+     * the variant's conversion_factor - returned here as
+     * [stockable, quantityToApply] so callers never need to know which
+     * case they're in. The variant's own current_stock is left for
+     * Product::syncSharedStockVariants() to keep display-correct instead.
      */
-    private function stockableFor($item)
+    private function resolveStockTarget($item): array
     {
-        return $item->product_variant_id
-            ? \App\Models\ProductVariant::where('id', $item->product_variant_id)->lockForUpdate()->first()
-            : Product::where('id', $item->product_id)->lockForUpdate()->first();
+        if ($item->product_variant_id) {
+            $variant = \App\Models\ProductVariant::where('id', $item->product_variant_id)->lockForUpdate()->first();
+            if (!$variant) {
+                return [null, 0.0];
+            }
+
+            $usesSharedStock = $variant->conversion_factor
+                && Product::where('id', $variant->product_id)->value('use_shared_stock');
+
+            if ($usesSharedStock) {
+                $product = Product::where('id', $variant->product_id)->lockForUpdate()->first();
+                return [$product, floatval($item->quantity) * floatval($variant->conversion_factor)];
+            }
+
+            return [$variant, floatval($item->quantity)];
+        }
+
+        return [Product::where('id', $item->product_id)->lockForUpdate()->first(), floatval($item->quantity)];
     }
 
     private function updateStock(Sale $sale)
     {
+        $sharedStockProducts = [];
+
         foreach ($sale->items as $item) {
             // Locked for the duration of the enclosing transaction so two
             // sales of the same product submitted at nearly the same moment
             // can't both read the same starting stock and both pass the
             // sufficiency check below (a lost-update race that could
             // oversell into negative stock).
-            $stockable = $this->stockableFor($item);
+            [$stockable, $quantity] = $this->resolveStockTarget($item);
             if ($stockable) {
-                if ($stockable->current_stock < $item->quantity) {
-                    $label = $item->product_variant_id ? $stockable->label : $stockable->name;
-                    throw new \Exception("Insufficient stock for product: {$label}. Available: {$stockable->current_stock}, Required: {$item->quantity}");
+                if ($stockable->current_stock < $quantity) {
+                    $label = $stockable instanceof \App\Models\ProductVariant ? $stockable->label : $stockable->name;
+                    throw new \Exception("Insufficient stock for product: {$label}. Available: {$stockable->current_stock}, Required: {$quantity}");
                 }
-                $stockable->current_stock = floatval($stockable->current_stock) - floatval($item->quantity);
+                $stockable->current_stock = floatval($stockable->current_stock) - $quantity;
                 $stockable->save();
+                if ($stockable instanceof Product && $stockable->use_shared_stock) {
+                    $sharedStockProducts[$stockable->id] = $stockable;
+                }
             }
+        }
+
+        foreach ($sharedStockProducts as $product) {
+            $product->syncSharedStockVariants();
         }
     }
 
     private function reverseStock(Sale $sale)
     {
+        $sharedStockProducts = [];
+
         foreach ($sale->items as $item) {
-            $stockable = $this->stockableFor($item);
+            [$stockable, $quantity] = $this->resolveStockTarget($item);
             if ($stockable) {
-                $stockable->current_stock = floatval($stockable->current_stock) + floatval($item->quantity);
+                $stockable->current_stock = floatval($stockable->current_stock) + $quantity;
                 $stockable->save();
+                if ($stockable instanceof Product && $stockable->use_shared_stock) {
+                    $sharedStockProducts[$stockable->id] = $stockable;
+                }
             }
+        }
+
+        foreach ($sharedStockProducts as $product) {
+            $product->syncSharedStockVariants();
         }
     }
 
     private function createStockMovements(Sale $sale)
     {
         foreach ($sale->items as $item) {
-            $stockable = $item->product_variant_id
-                ? \App\Models\ProductVariant::find($item->product_variant_id)
-                : Product::find($item->product_id);
+            [$stockable, $quantity] = $this->resolveStockTarget($item);
             if ($stockable) {
-                $oldStock = floatval($stockable->current_stock) + floatval($item->quantity);
+                // stock_before/after reflect whatever row actually moved
+                // (the bulk product, for a shared-stock variant) - quantity
+                // stays in the line item's own unit (e.g. "3" packets, not
+                // "0.3" kg) since that's what a human reading this movement
+                // against a variant label actually expects to see.
+                $oldStock = floatval($stockable->current_stock) + $quantity;
 
                 StockMovement::create([
                     'product_id' => $item->product_id,

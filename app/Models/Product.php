@@ -18,7 +18,7 @@ class Product extends Model
         'barcode', 'description', 'short_description', 'brand',
         'weight', 'length', 'width', 'height',
         'image', 'is_active',
-        'is_retail', 'is_wholesale', 'has_variants',
+        'is_retail', 'is_wholesale', 'has_variants', 'use_shared_stock',
     ];
 
     protected $casts = [
@@ -36,6 +36,7 @@ class Product extends Model
         'is_retail' => 'boolean',
         'is_wholesale' => 'boolean',
         'has_variants' => 'boolean',
+        'use_shared_stock' => 'boolean',
     ];
 
     // Auto generate code and slug
@@ -113,6 +114,31 @@ class Product extends Model
     public function activeVariants()
     {
         return $this->variants()->where('is_active', true);
+    }
+
+    /**
+     * For a use_shared_stock product (bulk stock bought/tracked only at
+     * this product level, then repacked into sale-size variants - e.g. a
+     * bag of loose coriander powder sold as 100g/200g/1kg packets): each
+     * variant's own current_stock isn't independently stocked, it's a
+     * materialized "how many of this packet size can currently be
+     * fulfilled from the remaining bulk stock" figure, kept in sync here
+     * so every existing read path (scopeInStock, admin views,
+     * ProductResource...) keeps working unchanged. Call this any time
+     * $this->current_stock changes for a shared-stock product - see
+     * SaleService/PurchaseService's updateStock()/reverseStock().
+     */
+    public function syncSharedStockVariants(): void
+    {
+        if (!$this->use_shared_stock) {
+            return;
+        }
+
+        foreach ($this->variants()->whereNotNull('conversion_factor')->get() as $variant) {
+            $factor = (float) $variant->conversion_factor;
+            $variant->current_stock = $factor > 0 ? (float) $this->current_stock / $factor : 0;
+            $variant->saveQuietly();
+        }
     }
 
     // Scopes

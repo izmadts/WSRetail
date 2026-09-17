@@ -45,6 +45,7 @@ class ProductController extends Controller
             'is_retail' => 'boolean',
             'is_wholesale' => 'boolean',
             'has_variants' => 'boolean',
+            'use_shared_stock' => 'boolean',
             'variants_json' => 'required_if:has_variants,1|nullable|string',
         ]);
 
@@ -56,6 +57,7 @@ class ProductController extends Controller
         $validated['is_retail'] = $request->boolean('is_retail');
         $validated['is_wholesale'] = $request->boolean('is_wholesale');
         $validated['has_variants'] = $request->boolean('has_variants');
+        $validated['use_shared_stock'] = $validated['has_variants'] && $request->boolean('use_shared_stock');
 
         if (!$validated['is_retail'] && !$validated['is_wholesale']) {
             return back()->withErrors(['is_retail' => 'Product must be available for at least Retail or Wholesale.'])->withInput();
@@ -63,7 +65,7 @@ class ProductController extends Controller
 
         $variants = null;
         if ($validated['has_variants']) {
-            $variants = $this->parseAndValidateVariants($request->input('variants_json'));
+            $variants = $this->parseAndValidateVariants($request->input('variants_json'), $validated['use_shared_stock']);
             if ($variants instanceof \Illuminate\Http\RedirectResponse) {
                 return $variants;
             }
@@ -80,15 +82,30 @@ class ProductController extends Controller
             $validated['code'] = 'PRD-' . strtoupper(Str::random(8));
         }
 
-        // A variant product's own price/stock columns are unused (each
-        // variant carries its own - see ProductVariant) - zeroed out here
-        // rather than left as whatever the disabled form fields happened to
-        // hold, so the parent row can never be mistaken for real data.
-        if ($validated['has_variants']) {
+        // A plain variant product's own price/stock columns are unused
+        // (each variant carries its own - see ProductVariant) - zeroed out
+        // here rather than left as whatever the disabled form fields
+        // happened to hold, so the parent row can never be mistaken for
+        // real data. A use_shared_stock product is different: current_stock
+        // (and min/max levels) IS the real, only stock fact - each variant
+        // is just a packaging-size view into this same bulk pool (see
+        // Product::syncSharedStockVariants) - and purchase_price must stay
+        // real too, since it's what postOpeningStock()/PurchaseService cost
+        // the bulk stock's ledger value at (a variant's own purchase_price
+        // is a separate, per-packet figure used only for that variant's own
+        // COGS on sale). sale_price/wholesale_price genuinely stay unused
+        // either way - customers only ever buy a priced variant, never the
+        // bare product (see the customer API's ProductController::index).
+        if ($validated['has_variants'] && !$validated['use_shared_stock']) {
             $validated['purchase_price'] = 0;
             $validated['sale_price'] = 0;
             $validated['wholesale_price'] = 0;
             $validated['current_stock'] = 0;
+        } elseif ($validated['has_variants'] && $validated['use_shared_stock']) {
+            $validated['purchase_price'] = $validated['purchase_price'] ?? 0;
+            $validated['sale_price'] = 0;
+            $validated['wholesale_price'] = 0;
+            $validated['current_stock'] = $validated['current_stock'] ?? 0;
         } else {
             $validated['wholesale_price'] = $validated['wholesale_price'] ?? $validated['sale_price'];
             $validated['current_stock'] = $validated['current_stock'] ?? 0;
@@ -106,12 +123,23 @@ class ProductController extends Controller
                 $this->saveVariants($product, $variants);
             }
 
+            // Authoritative pass: whatever "stock" the variant builder UI
+            // sent per row is just a preview - this is the one place that
+            // actually derives each shared-stock variant's current_stock
+            // from the product's own, so it's correct even if the JS math
+            // and the server ever disagree.
+            if ($product->use_shared_stock) {
+                $product->syncSharedStockVariants();
+            }
+
             return $product;
         });
 
         $product->postOpeningStock();
-        foreach ($product->variants as $variant) {
-            $this->postVariantOpeningStock($product, $variant);
+        if (!$product->use_shared_stock) {
+            foreach ($product->variants as $variant) {
+                $this->postVariantOpeningStock($product, $variant);
+            }
         }
 
         return redirect()->route('admin.products.index')
@@ -168,6 +196,11 @@ class ProductController extends Controller
         // here - it's a one-way switch made at creation, since flipping it
         // off would orphan every existing variant's sale/purchase history.
         $validated['has_variants'] = $product->has_variants || $request->boolean('has_variants');
+        // Same one-way rule for shared-stock mode specifically - toggling
+        // it mid-life would leave existing stock/ledger history straddling
+        // two incompatible meanings of current_stock, so it's fixed at
+        // creation and simply carried forward here untouched.
+        $validated['use_shared_stock'] = $product->use_shared_stock;
 
         if (!$validated['is_retail'] && !$validated['is_wholesale']) {
             return back()->withErrors(['is_retail' => 'Product must be available for at least Retail or Wholesale.'])->withInput();
@@ -175,7 +208,7 @@ class ProductController extends Controller
 
         $newVariants = null;
         if ($validated['has_variants'] && $request->filled('new_variants_json')) {
-            $newVariants = $this->parseAndValidateVariants($request->input('new_variants_json'));
+            $newVariants = $this->parseAndValidateVariants($request->input('new_variants_json'), $validated['use_shared_stock']);
             if ($newVariants instanceof \Illuminate\Http\RedirectResponse) {
                 return $newVariants;
             }
@@ -206,8 +239,16 @@ class ProductController extends Controller
         // matter what the admin selected.
         $validated['is_active'] = $request->boolean('is_active');
 
-        if ($validated['has_variants']) {
+        // See the matching note in store() - a use_shared_stock product's
+        // purchase_price stays real (it's what values the bulk stock in
+        // the ledger); only sale/wholesale price stay unused since
+        // customers only ever buy a priced variant.
+        if ($validated['has_variants'] && !$validated['use_shared_stock']) {
             $validated['purchase_price'] = 0;
+            $validated['sale_price'] = 0;
+            $validated['wholesale_price'] = 0;
+        } elseif ($validated['has_variants'] && $validated['use_shared_stock']) {
+            $validated['purchase_price'] = $validated['purchase_price'] ?? $product->purchase_price;
             $validated['sale_price'] = 0;
             $validated['wholesale_price'] = 0;
         }
@@ -231,6 +272,9 @@ class ProductController extends Controller
                 $variant->update([
                     'sku' => $edit['sku'] ?? $variant->sku,
                     'barcode' => $edit['barcode'] ?? null,
+                    'conversion_factor' => $product->use_shared_stock
+                        ? ($edit['conversion_factor'] ?? $variant->conversion_factor)
+                        : null,
                     'purchase_price' => $edit['purchase_price'] ?? 0,
                     'sale_price' => $edit['sale_price'] ?? 0,
                     'wholesale_price' => $edit['wholesale_price'] ?? 0,
@@ -243,11 +287,20 @@ class ProductController extends Controller
             if ($newVariants) {
                 $createdVariants = $this->saveVariants($product, $newVariants);
             }
+
+            // Conversion factors may have just changed above (existing
+            // variant edits) or new packaging-size variants may have just
+            // been added - either way, re-derive every variant's displayed
+            // stock from the product's own real figure.
+            if ($product->use_shared_stock) {
+                $product->syncSharedStockVariants();
+            }
         });
 
         // Only the variants just created - NOT product->variants as a
         // whole, which would re-post (and double the ledger for) every
-        // variant from a previous edit too.
+        // variant from a previous edit too. (postVariantOpeningStock()
+        // itself no-ops for a use_shared_stock product - see its own note.)
         foreach ($createdVariants as $variant) {
             $this->postVariantOpeningStock($product, $variant);
         }
@@ -309,7 +362,7 @@ class ProductController extends Controller
      * method rather than a Form Request since the shape being validated is
      * inside a JSON string field, not a normal nested form array.
      */
-    private function parseAndValidateVariants(?string $json)
+    private function parseAndValidateVariants(?string $json, bool $useSharedStock = false)
     {
         $variants = json_decode($json ?? '', true);
 
@@ -331,6 +384,15 @@ class ProductController extends Controller
             if (empty($row['attribute_value_ids']) || !is_array($row['attribute_value_ids'])) {
                 return back()->withErrors(['variants_json' => "Variant #" . ($i + 1) . " has no attribute values."])->withInput();
             }
+
+            // A shared-stock product's whole stock model depends on every
+            // packaging-size variant declaring how much of the base unit it
+            // represents - a missing/zero factor would divide by zero (or
+            // silently show infinite stock) the moment
+            // Product::syncSharedStockVariants() runs.
+            if ($useSharedStock && (float) ($row['conversion_factor'] ?? 0) <= 0) {
+                return back()->withErrors(['variants_json' => "Variant #" . ($i + 1) . " (\"{$row['label']}\") needs a conversion factor greater than 0 - how much of this product's base unit one of it equals."])->withInput();
+            }
         }
 
         return $variants;
@@ -350,9 +412,13 @@ class ProductController extends Controller
                 'sku' => trim($row['sku']),
                 'barcode' => $row['barcode'] ?? null,
                 'label' => $row['label'] ?? '',
+                'conversion_factor' => $product->use_shared_stock ? ($row['conversion_factor'] ?? null) : null,
                 'purchase_price' => $row['purchase_price'] ?? 0,
                 'sale_price' => $row['sale_price'] ?? 0,
                 'wholesale_price' => $row['wholesale_price'] ?? ($row['sale_price'] ?? 0),
+                // For a shared-stock product this is only ever a preview -
+                // overwritten authoritatively right after by
+                // Product::syncSharedStockVariants() in store()/update().
                 'current_stock' => $row['stock'] ?? 0,
                 'min_stock_level' => $row['min_stock_level'] ?? 0,
                 'max_stock_level' => $row['max_stock_level'] ?? 0,
@@ -373,7 +439,13 @@ class ProductController extends Controller
      */
     private function postVariantOpeningStock(Product $product, ProductVariant $variant): void
     {
-        if ((float) $variant->current_stock <= 0) {
+        // A use_shared_stock variant holds no independent stock fact - its
+        // current_stock is just a materialized view of the product's own
+        // (see Product::syncSharedStockVariants). The product's own
+        // postOpeningStock() already posted the real ledger entry for that
+        // bulk value; posting again per-variant here would count the same
+        // physical stock's value multiple times over.
+        if ($product->use_shared_stock || (float) $variant->current_stock <= 0) {
             return;
         }
 
