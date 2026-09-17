@@ -93,6 +93,15 @@ class OrderController extends ApiController
             // Distinct from payment_term, which only classifies cash-vs-
             // credit for the ledger.
             'payment_method' => 'nullable|string|max:100',
+            // The term the shopper is REQUESTING for a credit order - not
+            // an approval. It only sets this order's own due_date (how long
+            // until admin expects to be paid); it never touches the
+            // customer's own credit_limit/credit_days, which stay an
+            // admin-only policy field (see Customer::$fillable / the admin
+            // customer edit form) precisely so a shopper can't self-grant
+            // their own credit. Admin sees the requested due date on the
+            // pending-confirmation screen and confirms/rejects accordingly.
+            'credit_days' => 'required_if:payment_term,credit|nullable|integer|in:7,15,30',
             'notes' => 'nullable|string',
             // Optional - a shopper checking out with a different ship-to
             // than their saved profile address. Stored as a point-in-time
@@ -137,7 +146,7 @@ class OrderController extends ApiController
                 return $this->error("\"{$product->name}\" is not available for {$channel['label']} orders.", 422);
             }
 
-            if ((float) $line['quantity'] > (float) $product->current_stock) {
+            if ((float) $line['quantity'] > (float) $product->current_stock && Setting::get('storefront_allow_backorders', '0') !== '1') {
                 return $this->error("Only {$product->current_stock} of \"{$product->name}\" is currently in stock.", 422);
             }
 
@@ -170,6 +179,12 @@ class OrderController extends ApiController
                 // payment has already happened.
                 'payment_term' => $validated['payment_term'],
                 'payment_method' => $validated['payment_method'] ?? null,
+                // The shopper's requested payoff date for a credit order -
+                // see the credit_days validation rule above for why this is
+                // a per-order request, not a customer-level credit grant.
+                'due_date' => $validated['payment_term'] === 'credit'
+                    ? \Carbon\Carbon::parse($validated['sale_date'])->addDays((int) $validated['credit_days'])
+                    : null,
                 'status' => 'draft',
                 'sub_total' => $subTotal,
                 'discount' => 0,

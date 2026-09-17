@@ -25,6 +25,9 @@
                 @endif
                 <div><p class="text-sm text-gray-500">Sale Date</p><p class="font-medium text-gray-900">{{ $sale->sale_date->format('d-m-Y') }}</p></div>
                 <div><p class="text-sm text-gray-500">Payment Term</p><p class="font-medium text-gray-900">{{ ucfirst($sale->payment_term) }}</p></div>
+                @if($sale->payment_term === 'credit' && $sale->due_date)
+                <div><p class="text-sm text-gray-500">Requested Payoff Date</p><p class="font-medium text-gray-900">{{ $sale->due_date->format('d-m-Y') }} <span class="text-xs text-gray-500">({{ (int) $sale->sale_date->diffInDays($sale->due_date) }} days requested)</span></p></div>
+                @endif
                 <div><p class="text-sm text-gray-500">Status</p><span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium {{ $sale->status_color }}">{{ $sale->status_label }}</span></div>
                 <div><p class="text-sm text-gray-500">Source</p><p class="font-medium text-gray-900">
                     @if($sale->source === 'customer_app')

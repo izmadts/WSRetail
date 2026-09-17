@@ -19,6 +19,9 @@ class SaleResource extends JsonResource
             ] : null),
             'sale_date' => optional($this->sale_date)->format('Y-m-d'),
             'payment_term' => $this->payment_term,
+            // Only ever set for a credit order (see OrderController::store)
+            // - the shopper's requested payoff date, pending admin review.
+            'due_date' => optional($this->due_date)->format('Y-m-d'),
             // The order's own payment gateway/method (e.g. "Cash on
             // Delivery", "PayPal") - not to be confused with each
             // payments[].payment_method entry below, which is how a
