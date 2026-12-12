@@ -59,10 +59,23 @@ class StaffUserController extends Controller
             ->with('success', 'User created successfully!');
     }
 
+    /**
+     * A logged-in demo account may only touch other demo accounts, never a
+     * real user such as the owner's main admin.
+     */
+    private function demoCannotTouch(User $user): bool
+    {
+        return Auth::user()->isDemoAccount() && !$user->isDemoAccount();
+    }
+
     public function edit(User $user)
     {
         if (!in_array($user->role, self::STAFF_ROLES)) {
             abort(404);
+        }
+
+        if ($this->demoCannotTouch($user)) {
+            return back()->with('error', 'The demo account cannot edit this user.');
         }
 
         $locations = Location::active()->orderBy('name')->get();
@@ -73,6 +86,14 @@ class StaffUserController extends Controller
     {
         if (!in_array($user->role, self::STAFF_ROLES)) {
             abort(404);
+        }
+
+        if ($this->demoCannotTouch($user)) {
+            return back()->with('error', 'The demo account cannot edit this user.');
+        }
+
+        if (Auth::user()->isDemoAccount() && $request->filled('password')) {
+            return back()->with('error', 'The demo account cannot change passwords.');
         }
 
         $validated = $request->validate([
@@ -106,6 +127,10 @@ class StaffUserController extends Controller
     {
         if (!in_array($user->role, self::STAFF_ROLES)) {
             abort(404);
+        }
+
+        if ($this->demoCannotTouch($user)) {
+            return back()->with('error', 'The demo account cannot delete this user.');
         }
 
         if ($user->id === Auth::id()) {

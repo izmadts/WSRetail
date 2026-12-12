@@ -20,6 +20,13 @@ class ProfileController extends Controller
     {
         $user = Auth::user();
 
+        // The public demo's credentials are shown on the login page, so the
+        // demo account must not be able to change them and lock visitors out.
+        if ($user->isDemoAccount()
+            && ($request->filled('password') || $request->input('email') !== $user->email)) {
+            return back()->with('error', 'The demo account\'s email and password cannot be changed.');
+        }
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'email' => ['required', 'email', Rule::unique('users')->ignore($user->id)],
