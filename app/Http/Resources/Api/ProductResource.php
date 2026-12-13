@@ -8,6 +8,13 @@ class ProductResource extends JsonResource
 {
     public function toArray($request)
     {
+        // Only active variants are offered; a variant product has no price or
+        // stock of its own, so its figures come from these.
+        $variants = $this->has_variants
+            ? $this->variants->where('is_active', true)->sortBy('sale_price')->values()
+            : collect();
+        $stock = $this->has_variants ? (float) $variants->sum('current_stock') : (float) $this->current_stock;
+
         return [
             'id' => $this->id,
             'code' => $this->code,
@@ -22,10 +29,11 @@ class ProductResource extends JsonResource
             // Retail price only. This resource feeds the customer API, which
             // is retail-only (OrderController::resolveChannel) and partly
             // public (/public/products): cost (purchase_price) and wholesale
-            // rates must never be sent to shoppers or competitors.
-            'sale_price' => (float) ($this->has_variants ? $this->variants->min('sale_price') : $this->sale_price),
-            'current_stock' => (float) $this->totalStock(),
-            'in_stock' => $this->totalStock() > 0,
+            // rates must never be sent to shoppers or competitors. For a
+            // variant product this is the cheapest variant ("from" price).
+            'sale_price' => (float) ($this->has_variants ? ($variants->min('sale_price') ?? 0) : $this->sale_price),
+            'current_stock' => $stock,
+            'in_stock' => $stock > 0,
             'weight' => $this->weight !== null ? (float) $this->weight : null,
             'length' => $this->length !== null ? (float) $this->length : null,
             'width' => $this->width !== null ? (float) $this->width : null,
@@ -39,6 +47,24 @@ class ProductResource extends JsonResource
             // existing single-image UI; "images" is the full gallery.
             'image' => $this->image,
             'images' => $this->whenLoaded('images', fn () => $this->images->map(fn ($img) => $img->path)),
+            // What a shopper chooses between. Ordering a variant product
+            // needs one of these ids as items[].product_variant_id.
+            // "attributes" maps attribute name => value (e.g. Color => Pink).
+            'variants' => $variants->map(fn ($v) => [
+                'id' => $v->id,
+                'label' => $v->label,
+                'sku' => $v->sku,
+                'sale_price' => (float) $v->sale_price,
+                'current_stock' => (float) $v->current_stock,
+                'in_stock' => (float) $v->current_stock > 0,
+                'image' => $v->image,
+                'attributes' => $v->relationLoaded('attributeValues')
+                    ? $v->attributeValues
+                        ->filter(fn ($av) => $av->attribute)
+                        ->mapWithKeys(fn ($av) => [$av->attribute->name => $av->value])
+                        ->all()
+                    : (object) [],
+            ])->all(),
         ];
     }
 }

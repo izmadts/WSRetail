@@ -24,7 +24,7 @@ class OrderController extends ApiController
     public function index(Request $request)
     {
         $query = Sale::where('customer_id', $this->customer()->id)
-            ->with('items.product')
+            ->with('items.product', 'items.variant')
             ->orderByDesc('created_at');
 
         if ($request->filled('status')) {
@@ -39,7 +39,7 @@ class OrderController extends ApiController
     public function show($id)
     {
         $sale = Sale::where('customer_id', $this->customer()->id)
-            ->with('items.product', 'payments')
+            ->with('items.product', 'items.variant', 'payments')
             ->find($id);
 
         if (!$sale) {
@@ -120,6 +120,9 @@ class OrderController extends ApiController
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|integer|exists:products,id',
             'items.*.quantity' => 'required|numeric|min:0.01',
+            // Required for a variant product (it has no price/stock of its
+            // own), refused for a plain one - checked per line below.
+            'items.*.product_variant_id' => 'nullable|integer',
         ]);
 
         if ($validator->fails()) {
@@ -146,16 +149,42 @@ class OrderController extends ApiController
                 return $this->error("\"{$product->name}\" is not available for {$channel['label']} orders.", 422);
             }
 
-            if ((float) $line['quantity'] > (float) $product->current_stock && Setting::get('storefront_allow_backorders', '0') !== '1') {
-                return $this->error("Only {$product->current_stock} of \"{$product->name}\" is currently in stock.", 422);
+            // A variant product's price and stock live on the chosen variant
+            // (its own columns are unused), so the line must name one.
+            $variant = null;
+            $variantId = $line['product_variant_id'] ?? null;
+            if ($product->has_variants) {
+                if (!$variantId) {
+                    return $this->error("Please choose an option (e.g. size or color) for \"{$product->name}\".", 422);
+                }
+                $variant = $product->variants()->where('id', $variantId)->where('is_active', true)->first();
+                if (!$variant) {
+                    return $this->error("The chosen option of \"{$product->name}\" is not available.", 422);
+                }
+            } elseif ($variantId) {
+                return $this->error("\"{$product->name}\" has no options to choose from.", 422);
             }
 
-            $unitPrice = (float) ($channel['price_field'] === 'wholesale_price' ? $product->wholesale_price : $product->sale_price);
+            $stockSource = $variant ?? $product;
+            $name = $variant ? "{$product->name} ({$variant->label})" : $product->name;
+
+            if ((float) $line['quantity'] > (float) $stockSource->current_stock && Setting::get('storefront_allow_backorders', '0') !== '1') {
+                return $this->error("Only " . (float) $stockSource->current_stock . " of \"{$name}\" is currently in stock.", 422);
+            }
+
+            $unitPrice = (float) ($channel['price_field'] === 'wholesale_price' ? $stockSource->wholesale_price : $stockSource->sale_price);
+
+            // Never let a line through at Rs 0 because a price is missing.
+            if ($unitPrice <= 0) {
+                return $this->error("\"{$name}\" has no price yet and can't be ordered online.", 422);
+            }
+
             $totalPrice = round($unitPrice * (float) $line['quantity'], 2);
             $subTotal += $totalPrice;
 
             $itemsData[] = [
                 'product_id' => $product->id,
+                'product_variant_id' => $variant?->id,
                 'quantity' => $line['quantity'],
                 'unit_price' => $unitPrice,
                 'discount' => 0,
@@ -208,7 +237,7 @@ class OrderController extends ApiController
         });
 
         return $this->success(
-            new SaleResource($sale->load('items.product')),
+            new SaleResource($sale->load('items.product', 'items.variant')),
             'Order placed! It is pending confirmation from the admin.',
             201
         );

@@ -18,7 +18,8 @@ class ProductController extends ApiController
     {
         $query = Product::active()
             ->where('is_retail', true)
-            ->with('category', 'variants', 'images')
+            ->sellable()
+            ->with('category', 'variants.attributeValues.attribute', 'images')
             ->orderBy('name');
 
         // Out-of-stock products stay hidden from the catalog by default -
@@ -44,7 +45,7 @@ class ProductController extends ApiController
 
         $data = $products->map(function ($product) {
             $resource = (new ProductResource($product))->resolve();
-            $resource['price'] = (float) ($product->has_variants ? $product->variants->min('sale_price') : $product->sale_price);
+            $resource['price'] = $resource['sale_price'];
             $resource['price_field'] = 'sale_price';
             return $resource;
         });

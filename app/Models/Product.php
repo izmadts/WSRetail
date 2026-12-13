@@ -165,12 +165,28 @@ class Product extends Model
      */
     public function scopeInStock($query)
     {
-        return $query->where(function ($q) {
-            $q->where('has_variants', false)->where('current_stock', '>', 0);
-        })->orWhere(function ($q) {
-            $q->where('has_variants', true)->whereHas('variants', function ($vq) {
-                $vq->where('is_active', true)->where('current_stock', '>', 0);
+        // Grouped in one where(), so the OR stays inside these brackets and
+        // can't cancel out conditions chained before it (active, is_retail...).
+        return $query->where(function ($outer) {
+            $outer->where(function ($q) {
+                $q->where('has_variants', false)->where('current_stock', '>', 0);
+            })->orWhere(function ($q) {
+                $q->where('has_variants', true)->whereHas('variants', function ($vq) {
+                    $vq->where('is_active', true)->where('current_stock', '>', 0);
+                });
             });
+        });
+    }
+
+    /**
+     * Orderable at all: a plain product, or a variant product with at least
+     * one active variant (a variant product has no price of its own).
+     */
+    public function scopeSellable($query)
+    {
+        return $query->where(function ($q) {
+            $q->where('has_variants', false)
+                ->orWhereHas('variants', fn ($vq) => $vq->where('is_active', true));
         });
     }
 

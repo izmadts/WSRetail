@@ -17,7 +17,7 @@ class CategoryController extends ApiController
      */
     public function index()
     {
-        $query = Product::active()->where('is_retail', true)->whereNotNull('category_id');
+        $query = Product::active()->sellable()->where('is_retail', true)->whereNotNull('category_id');
 
         if (Setting::get('storefront_allow_backorders', '0') !== '1') {
             $query->inStock();
