@@ -30,12 +30,14 @@ use App\Http\Controllers\Admin\ExportController;
 use App\Http\Controllers\Admin\ActivityLogController;
 use App\Http\Controllers\Admin\SettingsController;
 use App\Http\Controllers\Admin\EcommerceSettingsController;
+use App\Http\Controllers\Admin\AppearanceSettingsController;
 use App\Http\Controllers\Admin\ApiSystemController;
 use App\Http\Controllers\Admin\CustomerGroupController;
 use App\Http\Controllers\Admin\LocationController;
 use App\Http\Controllers\Admin\PosSettingController;
 use App\Http\Controllers\Admin\BarcodeController;
 use App\Http\Controllers\Admin\StaffUserController;
+use App\Http\Controllers\Admin\UnitController;
 use App\Http\Controllers\Admin\RolePermissionController;
 use App\Http\Controllers\Admin\EmployeeController;
 use App\Http\Controllers\Admin\DepartmentController;
@@ -562,6 +564,15 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,manager,
             Route::delete('/{location}', [LocationController::class, 'destroy'])->name('destroy');
         });
 
+        Route::prefix('units')->name('units.')->group(function () {
+            Route::get('/', [UnitController::class, 'index'])->name('index');
+            Route::get('/create', [UnitController::class, 'create'])->name('create');
+            Route::post('/', [UnitController::class, 'store'])->name('store');
+            Route::get('/{unit}/edit', [UnitController::class, 'edit'])->name('edit');
+            Route::put('/{unit}', [UnitController::class, 'update'])->name('update');
+            Route::delete('/{unit}', [UnitController::class, 'destroy'])->name('destroy');
+        });
+
         Route::prefix('users')->name('users.')->group(function () {
             Route::get('/', [StaffUserController::class, 'index'])->name('index');
             Route::get('/create', [StaffUserController::class, 'create'])->name('create');
@@ -589,6 +600,9 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,manager,
 
             Route::get('/shipping', [EcommerceSettingsController::class, 'shipping'])->name('shipping');
             Route::post('/shipping', [EcommerceSettingsController::class, 'updateShipping'])->name('shipping.update');
+
+            Route::get('/appearance', [AppearanceSettingsController::class, 'edit'])->name('appearance');
+            Route::post('/appearance', [AppearanceSettingsController::class, 'update'])->name('appearance.update');
         });
     });
 

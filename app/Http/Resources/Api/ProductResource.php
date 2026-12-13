@@ -19,10 +19,13 @@ class ProductResource extends JsonResource
             'short_description' => $this->short_description,
             'brand' => $this->brand,
             'unit' => $this->unit,
+            // Retail price only. This resource feeds the customer API, which
+            // is retail-only (OrderController::resolveChannel) and partly
+            // public (/public/products): cost (purchase_price) and wholesale
+            // rates must never be sent to shoppers or competitors.
             'sale_price' => (float) ($this->has_variants ? $this->variants->min('sale_price') : $this->sale_price),
-            'wholesale_price' => (float) ($this->has_variants ? $this->variants->min('wholesale_price') : $this->wholesale_price),
-            'purchase_price' => (float) $this->purchase_price,
             'current_stock' => (float) $this->totalStock(),
+            'in_stock' => $this->totalStock() > 0,
             'weight' => $this->weight !== null ? (float) $this->weight : null,
             'length' => $this->length !== null ? (float) $this->length : null,
             'width' => $this->width !== null ? (float) $this->width : null,

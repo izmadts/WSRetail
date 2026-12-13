@@ -235,6 +235,7 @@
                                 ['route' => 'admin.settings.general', 'is' => 'admin.settings.general', 'icon' => 'fa-sliders-h', 'label' => 'General'],
                                 ['route' => 'admin.settings.customer-groups.index', 'is' => 'admin.settings.customer-groups.*', 'icon' => 'fa-layer-group', 'label' => 'Customer Groups'],
                                 ['route' => 'admin.settings.locations.index', 'is' => 'admin.settings.locations.*', 'icon' => 'fa-store', 'label' => 'Locations'],
+                                ['route' => 'admin.settings.units.index', 'is' => 'admin.settings.units.*', 'icon' => 'fa-balance-scale', 'label' => 'Units'],
                                 ['route' => 'admin.settings.pos.edit', 'is' => 'admin.settings.pos.*', 'icon' => 'fa-cash-register', 'label' => 'POS Settings'],
                                 ['route' => 'admin.settings.users.index', 'is' => 'admin.settings.users.*', 'icon' => 'fa-users-cog', 'label' => 'Users'],
                                 ['route' => 'admin.settings.permissions.index', 'is' => 'admin.settings.permissions.*', 'icon' => 'fa-shield-alt', 'label' => 'Permissions'],

@@ -54,14 +54,9 @@
                     <select name="unit" required
                         class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 @error('unit') border-red-500 @enderror">
                         <option value="">Select Unit</option>
-                        <option value="kg" {{ old('unit') == 'kg' ? 'selected' : '' }}>Kilogram (kg)</option>
-                        <option value="gram" {{ old('unit') == 'gram' ? 'selected' : '' }}>Gram (g)</option>
-                        <option value="liter" {{ old('unit') == 'liter' ? 'selected' : '' }}>Liter (L)</option>
-                        <option value="ml" {{ old('unit') == 'ml' ? 'selected' : '' }}>Milliliter (ml)</option>
-                        <option value="piece" {{ old('unit') == 'piece' ? 'selected' : '' }}>Piece (pc)</option>
-                        <option value="box" {{ old('unit') == 'box' ? 'selected' : '' }}>Box</option>
-                        <option value="packet" {{ old('unit') == 'packet' ? 'selected' : '' }}>Packet</option>
-                        <option value="bundle" {{ old('unit') == 'bundle' ? 'selected' : '' }}>Bundle</option>
+                        @foreach($units as $u)
+                        <option value="{{ $u->name }}" {{ strcasecmp((string) old('unit'), $u->name) === 0 ? 'selected' : '' }}>{{ $u->label }}@unless($u->is_active) (inactive)@endunless</option>
+                        @endforeach
                     </select>
                     @error('unit')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
                 </div>

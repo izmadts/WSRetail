@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\Customer\CategoryController;
 use App\Http\Controllers\Api\Customer\OrderController;
 use App\Http\Controllers\Api\Customer\RedirectController;
 use App\Http\Controllers\Api\Customer\PaymentMethodController;
+use App\Http\Controllers\Api\Customer\AppearanceController;
 
 // ============================================================
 // CUSTOMER / STOREFRONT API - /api/v1/customer/*
@@ -30,6 +31,24 @@ Route::prefix('customer')->name('api.customer.')->group(function () {
     Route::get('/redirect', [RedirectController::class, 'lookup'])
         ->middleware('throttle:120,1')
         ->name('redirect.lookup');
+
+    // ---- Public: no auth - storefront branding/hero/nav/colors and the
+    // catalog need to be visible before any visitor has connected. See
+    // Admin\AppearanceSettingsController for where these are set, and
+    // ProductController::index/CategoryController::index for the same
+    // catalog logic the authenticated /products, /categories use below
+    // (no per-customer data in either, safe to expose publicly). ----
+    Route::get('/appearance', [AppearanceController::class, 'show'])
+        ->middleware('throttle:120,1')
+        ->name('appearance.show');
+
+    Route::get('/public/categories', [CategoryController::class, 'index'])
+        ->middleware('throttle:120,1')
+        ->name('categories.public');
+
+    Route::get('/public/products', [ProductController::class, 'index'])
+        ->middleware('throttle:120,1')
+        ->name('products.public');
 
     // ---- Authenticated as one specific customer + must be active ----
     Route::middleware(['auth:sanctum', 'customer.active'])->group(function () {

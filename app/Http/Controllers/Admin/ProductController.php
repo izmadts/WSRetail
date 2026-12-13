@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Category;
+use App\Models\Unit;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Support\Str;
@@ -22,7 +23,8 @@ class ProductController extends Controller
     public function create()
     {
         $categories = Category::active()->get();
-        return view('admin.products.create', compact('categories'));
+        $units = Unit::forProductForm();
+        return view('admin.products.create', compact('categories', 'units'));
     }
 
     public function store(Request $request)
@@ -31,7 +33,7 @@ class ProductController extends Controller
             'code' => 'nullable|string|unique:products',
             'name' => 'required|string|max:255|unique:products',
             'category_id' => 'required|exists:categories,id',
-            'unit' => 'required|string|max:50',
+            'unit' => ['required', 'string', 'max:50', Rule::in(Unit::forProductForm()->pluck('name')->all())],
             'purchase_price' => 'required_if:has_variants,0|nullable|numeric|min:0',
             'sale_price' => 'required_if:has_variants,0|nullable|numeric|min:0',
             'wholesale_price' => 'nullable|numeric|min:0',
@@ -156,7 +158,8 @@ class ProductController extends Controller
     {
         $categories = Category::active()->get();
         $product->load('variants.attributeValues.attribute');
-        return view('admin.products.edit', compact('product', 'categories'));
+        $units = Unit::forProductForm($product->unit);
+        return view('admin.products.edit', compact('product', 'categories', 'units'));
     }
 
     public function update(Request $request, Product $product)
@@ -165,7 +168,7 @@ class ProductController extends Controller
             'code' => ['required', 'string', Rule::unique('products')->ignore($product->id)],
             'name' => ['required', 'string', 'max:255', Rule::unique('products')->ignore($product->id)],
             'category_id' => 'required|exists:categories,id',
-            'unit' => 'required|string|max:50',
+            'unit' => ['required', 'string', 'max:50', Rule::in(Unit::forProductForm($product->unit)->pluck('name')->all())],
             'purchase_price' => 'required_if:has_variants,0|nullable|numeric|min:0',
             'sale_price' => 'required_if:has_variants,0|nullable|numeric|min:0',
             'wholesale_price' => 'nullable|numeric|min:0',

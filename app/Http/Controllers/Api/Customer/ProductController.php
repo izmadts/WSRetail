@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Customer;
 
 use App\Models\Product;
+use App\Models\Setting;
 use App\Http\Resources\Api\ProductResource;
 use Illuminate\Http\Request;
 
@@ -15,10 +16,18 @@ class ProductController extends ApiController
      */
     public function index(Request $request)
     {
-        $query = Product::active()->inStock()
+        $query = Product::active()
             ->where('is_retail', true)
             ->with('category', 'variants', 'images')
             ->orderBy('name');
+
+        // Out-of-stock products stay hidden from the catalog by default -
+        // Settings > Ecommerce > Appearance > Inventory lets an admin show
+        // them anyway (with in_stock:false, see below) so the storefront can
+        // offer them on backorder instead of just disappearing.
+        if (Setting::get('storefront_allow_backorders', '0') !== '1') {
+            $query->inStock();
+        }
 
         if ($request->filled('search')) {
             $search = $request->search;
