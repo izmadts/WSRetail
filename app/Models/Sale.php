@@ -60,6 +60,17 @@ class Sale extends Model
         });
     }
 
+    public function shipments()
+    {
+        return $this->hasMany(Shipment::class)->latest('id');
+    }
+
+    /** The current (non-voided) courier booking, if any. */
+    public function activeShipment()
+    {
+        return $this->hasOne(Shipment::class)->whereNull('voided_at')->latestOfMany();
+    }
+
     public function calculateTotals()
     {
         $discountAmount = $this->discount_type == 'percentage'

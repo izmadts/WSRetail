@@ -71,6 +71,72 @@
             </div>
         </div>
         
+        @php($activeShipment = $sale->shipments->firstWhere('voided_at', null))
+        @if($activeShipment || $courier || $sale->shipments->isNotEmpty())
+        <div class="bg-white rounded-xl shadow-card overflow-hidden" id="courier">
+            <div class="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
+                <h4 class="text-lg font-semibold text-gray-900"><i class="fas fa-truck text-amber-600 mr-2"></i> Courier</h4>
+                @if($courier && $courier['test_mode'])<span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-yellow-100 text-yellow-800">TEST MODE</span>@endif
+            </div>
+            <div class="p-6 space-y-3">
+                @if($activeShipment)
+                    <div class="space-y-2 text-sm">
+                        <div class="flex justify-between"><span class="text-gray-500">Courier</span><span class="font-medium">{{ ucfirst($activeShipment->courier) }}</span></div>
+                        <div class="flex justify-between"><span class="text-gray-500">Tracking #</span><span class="font-mono font-medium">{{ $activeShipment->tracking_number }}</span></div>
+                        <div class="flex justify-between"><span class="text-gray-500">Status</span><span class="inline-flex px-2 py-0.5 rounded-full text-xs font-medium {{ $activeShipment->statusColor() }}">{{ $activeShipment->status ?? 'Booked' }}</span></div>
+                        <div class="flex justify-between"><span class="text-gray-500">COD</span><span>Rs. {{ number_format($activeShipment->cod_amount, 0) }}</span></div>
+                        <div class="flex justify-between"><span class="text-gray-500">To</span><span>{{ $activeShipment->destination_city ?? $activeShipment->destination_city_id }}</span></div>
+                        @if($activeShipment->last_tracked_at)<p class="text-[11px] text-gray-400">Checked {{ $activeShipment->last_tracked_at->diffForHumans() }}</p>@endif
+                    </div>
+                    <div class="flex flex-wrap gap-2 pt-1">
+                        @if($activeShipment->slip_url)
+                        <a href="{{ $activeShipment->slip_url }}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 bg-gray-900 text-white text-xs rounded-lg hover:bg-gray-800"><i class="fas fa-print mr-1"></i> Print slip</a>
+                        @endif
+                        <form method="POST" action="{{ route('admin.sales.shipments.track', $activeShipment) }}">@csrf<button class="px-3 py-1.5 bg-blue-600 text-white text-xs rounded-lg hover:bg-blue-700"><i class="fas fa-sync mr-1"></i> Refresh status</button></form>
+                        <form method="POST" action="{{ route('admin.sales.shipments.void', $activeShipment) }}" onsubmit="return confirm('Void this booking in WSRetail so the order can be booked again? Cancel it in the Leopards portal too.');">@csrf<button class="px-3 py-1.5 bg-gray-200 text-gray-700 text-xs rounded-lg hover:bg-gray-300">Void</button></form>
+                    </div>
+                @elseif($courier && in_array($sale->status, ['confirmed', 'partial', 'paid']))
+                    @if($errors->any())
+                        <div class="rounded-lg bg-red-50 border border-red-200 text-red-700 px-3 py-2 text-xs"><ul class="list-disc list-inside">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>
+                    @endif
+                    <form method="POST" action="{{ route('admin.sales.shipments.store', $sale) }}" class="space-y-3" onsubmit="this.querySelector('button[type=submit]').disabled = true;">
+                        @csrf
+                        <div>
+                            <label class="block text-xs text-gray-500 mb-1">Destination city * @if($courier['city_text'] && !$courier['city_id'])<span class="text-amber-600">(customer typed "{{ $courier['city_text'] }}")</span>@endif</label>
+                            <select name="destination_city_id" required class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                                <option value="">Select city</option>
+                                @foreach($courier['cities'] as $city)
+                                <option value="{{ $city['id'] }}" @selected(old('destination_city_id', $courier['city_id']) == $city['id'])>{{ $city['name'] }}</option>
+                                @endforeach
+                            </select>
+                            @if(empty($courier['cities']))<p class="text-xs text-red-600 mt-1">Could not load the Leopards city list - check the connection under Integrations.</p>@endif
+                        </div>
+                        <div><label class="block text-xs text-gray-500 mb-1">Receiver name *</label><input type="text" name="consignee_name" required maxlength="100" value="{{ old('consignee_name', $courier['name']) }}" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"></div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <div><label class="block text-xs text-gray-500 mb-1">Phone *</label><input type="text" name="consignee_phone" required maxlength="30" value="{{ old('consignee_phone', $courier['phone']) }}" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"></div>
+                            <div><label class="block text-xs text-gray-500 mb-1">Phone 2</label><input type="text" name="consignee_phone_2" maxlength="30" value="{{ old('consignee_phone_2') }}" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"></div>
+                        </div>
+                        <div><label class="block text-xs text-gray-500 mb-1">Address *</label><textarea name="consignee_address" required maxlength="500" rows="2" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">{{ old('consignee_address', $courier['address']) }}</textarea></div>
+                        <div class="grid grid-cols-3 gap-2">
+                            <div><label class="block text-xs text-gray-500 mb-1">COD (Rs.)</label><input type="number" name="cod_amount" min="0" max="{{ (float) $sale->total_amount }}" step="1" required value="{{ old('cod_amount', round($courier['cod'])) }}" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"></div>
+                            <div><label class="block text-xs text-gray-500 mb-1">Weight (g)</label><input type="number" name="weight_grams" min="1" max="50000" required value="{{ old('weight_grams', $courier['weight']) }}" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"></div>
+                            <div><label class="block text-xs text-gray-500 mb-1">Pieces</label><input type="number" name="pieces" min="1" max="99" required value="{{ old('pieces', 1) }}" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"></div>
+                        </div>
+                        <div><label class="block text-xs text-gray-500 mb-1">Instructions for rider</label><input type="text" name="special_instructions" maxlength="250" value="{{ old('special_instructions', 'Call before delivery') }}" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"></div>
+                        <p class="text-[11px] text-gray-500">COD = amount the rider collects. Set 0 for prepaid orders.</p>
+                        <button type="submit" class="w-full px-4 py-2 bg-amber-600 text-white rounded-lg font-medium hover:bg-amber-700"><i class="fas fa-truck mr-1"></i> Book with Leopards</button>
+                    </form>
+                @elseif($courier)
+                    <p class="text-sm text-gray-500">Confirm the order to book a courier.</p>
+                @endif
+
+                @foreach($sale->shipments->whereNotNull('voided_at') as $old)
+                    <p class="text-[11px] text-gray-400 border-t border-gray-100 pt-2">Voided: {{ ucfirst($old->courier) }} {{ $old->tracking_number }} ({{ $old->voided_at->format('d-m-Y') }})</p>
+                @endforeach
+            </div>
+        </div>
+        @endif
+
         @if($sale->status === 'draft')
         <div class="bg-white rounded-xl shadow-card overflow-hidden border-2 border-purple-200">
             <div class="px-6 py-4 border-b border-gray-200"><h4 class="text-lg font-semibold text-gray-900"><i class="fas fa-hourglass-half text-purple-600 mr-2"></i> Pending Confirmation</h4></div>

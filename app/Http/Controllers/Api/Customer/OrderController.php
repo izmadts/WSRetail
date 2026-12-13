@@ -40,7 +40,7 @@ class OrderController extends ApiController
     public function show($id)
     {
         $sale = Sale::where('customer_id', $this->customer()->id)
-            ->with('items.product', 'items.variant', 'payments')
+            ->with('items.product', 'items.variant', 'payments', 'activeShipment')
             ->find($id);
 
         if (!$sale) {

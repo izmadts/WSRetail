@@ -66,6 +66,14 @@ class SaleResource extends JsonResource
                 'reference_no' => $p->reference_no,
                 'notes' => $p->notes,
             ])),
+            // Current courier booking (tracking only - no internal fields).
+            'shipment' => $this->whenLoaded('activeShipment', fn () => $this->activeShipment ? [
+                'courier' => $this->activeShipment->courier,
+                'tracking_number' => $this->activeShipment->tracking_number,
+                'status' => $this->activeShipment->status,
+                'delivered_or_returned' => $this->activeShipment->is_final,
+                'booked_at' => optional($this->activeShipment->created_at)->toIso8601String(),
+            ] : null),
             'created_at' => optional($this->created_at)->toIso8601String(),
         ];
     }

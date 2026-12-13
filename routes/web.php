@@ -12,6 +12,7 @@ use App\Http\Controllers\Admin\PurchaseController;
 use App\Http\Controllers\Admin\SupplierController;
 use App\Http\Controllers\Admin\CustomerController;
 use App\Http\Controllers\Admin\SaleController;
+use App\Http\Controllers\Admin\ShipmentController;
 use App\Http\Controllers\Admin\InventoryController;
 use App\Http\Controllers\Admin\StockAdjustmentController;
 use App\Http\Controllers\Admin\ProfileController;
@@ -334,6 +335,10 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,manager,
         // real, ledger-posted sale.
         Route::post('/{sale}/confirm', [SaleController::class, 'confirm'])->middleware('permission:sales,edit')->name('confirm');
         Route::post('/{sale}/reject', [SaleController::class, 'reject'])->middleware('permission:sales,edit')->name('reject');
+        // Courier booking (Leopards) - see ShipmentController.
+        Route::post('/{sale}/shipments', [ShipmentController::class, 'store'])->middleware('permission:sales,edit')->name('shipments.store');
+        Route::post('/shipments/{shipment}/track', [ShipmentController::class, 'track'])->middleware('permission:sales,edit')->name('shipments.track');
+        Route::post('/shipments/{shipment}/void', [ShipmentController::class, 'void'])->middleware('permission:sales,edit')->name('shipments.void');
     });
 
     // ==========================================
@@ -622,6 +627,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,manager,
         Route::post('/woocommerce/connect', [IntegrationController::class, 'connectWooCommerce'])->name('woocommerce.connect');
         Route::post('/woocommerce/disconnect', [IntegrationController::class, 'disconnectWooCommerce'])->name('woocommerce.disconnect');
         Route::post('/woocommerce/import/{type}', [IntegrationController::class, 'stageImport'])->name('woocommerce.import');
+        Route::post('/leopards/connect', [ShipmentController::class, 'connectLeopards'])->name('leopards.connect');
+        Route::post('/leopards/disconnect', [ShipmentController::class, 'disconnectLeopards'])->name('leopards.disconnect');
 
         Route::get('/imports/{batch}', [IntegrationController::class, 'reviewImport'])->name('imports.review');
         Route::post('/imports/{batch}/commit', [IntegrationController::class, 'commitImport'])->name('imports.commit');

@@ -244,8 +244,27 @@ class SaleController extends Controller
      */
     public function show(Sale $sale)
     {
-        $sale->load('customer', 'location', 'items.product', 'payments', 'createdBy');
-        return view('admin.sales.show', compact('sale'));
+        $sale->load('customer', 'location', 'items.product', 'payments', 'createdBy', 'shipments');
+
+        // Courier booking panel data - only when Leopards is connected.
+        $leopards = \App\Services\Couriers\LeopardsClient::connected();
+        $courier = null;
+        if ($leopards) {
+            $address = (array) ($sale->shipping_address ?? []);
+            $courier = [
+                'test_mode' => $leopards->isTestMode(),
+                'cities' => rescue(fn () => $leopards->cities(), [], false),
+                'city_id' => $leopards->matchCityId($address['city'] ?? null),
+                'city_text' => $address['city'] ?? '',
+                'name' => $address['name'] ?? $sale->customer?->name ?? '',
+                'phone' => $address['phone'] ?? $sale->customer?->phone ?? '',
+                'address' => trim(implode(', ', array_filter([$address['address_1'] ?? null, $address['address_2'] ?? null, $address['city'] ?? null]))),
+                'cod' => max(0, (float) $sale->due_amount),
+                'weight' => $leopards->defaultWeightGrams(),
+            ];
+        }
+
+        return view('admin.sales.show', compact('sale', 'courier'));
     }
 
     /**

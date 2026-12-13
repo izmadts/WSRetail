@@ -13,3 +13,7 @@ Artisan::command('inspire', function () {
 // EnsureLicensed::maybeOpportunisticCheck() for the fallback that still
 // self-heals installs where that was never set up.
 Schedule::command('app:check-license')->daily();
+
+// Courier tracking (Leopards etc.) - only does work when a courier
+// integration is connected and there are undelivered shipments.
+Schedule::command('couriers:track')->hourly()->withoutOverlapping();
