@@ -363,6 +363,7 @@ class IntegrationImportService
             ->all();
 
         $variants = [];
+        $usedVariantSkus = [];
         foreach ($variations as $v) {
             $attrs = [];
             foreach ($v['attributes'] ?? [] as $a) {
@@ -373,12 +374,21 @@ class IntegrationImportService
                 $attrs[$a['name']] = ucwords(str_replace(['-', '_'], ' ', $a['option'] ?? ''));
             }
 
+            // A variation with no SKU of its own comes back from WooCommerce
+            // with the PARENT's SKU. Variants are matched by SKU on commit,
+            // so using it as-is made every size of a product overwrite the
+            // previous one (only the last survived). Such a variation, or a
+            // SKU repeated within this product, gets its own code instead.
             $variantSku = trim($v['sku'] ?? '');
+            if ($variantSku === '' || $variantSku === $sku || in_array($variantSku, $usedVariantSkus, true)) {
+                $variantSku = $code . '-' . $v['id'];
+            }
+            $usedVariantSkus[] = $variantSku;
             $variantPrice = (float) ($v['regular_price'] !== '' ? $v['regular_price'] : ($v['price'] ?? 0));
 
             $variants[] = [
                 'external_id' => (string) $v['id'],
-                'sku' => $variantSku !== '' ? $variantSku : ($code . '-' . $v['id']),
+                'sku' => $variantSku,
                 'label' => implode(' / ', array_filter(array_values($attrs), fn ($val) => $val !== '')),
                 'attributes' => $attrs,
                 'sale_price' => $variantPrice,
@@ -632,7 +642,16 @@ class IntegrationImportService
      */
     private function syncProductVariants(Product $product, array $variants): void
     {
+        $syncedIds = [];
+
         foreach ($variants as $v) {
+            // A SKU already used by a variant of ANOTHER product must not be
+            // matched (that would move the variant over to this product).
+            $takenElsewhere = ProductVariant::where('sku', $v['sku'])->where('product_id', '!=', $product->id)->exists();
+            if ($takenElsewhere) {
+                $v['sku'] = $v['sku'] . '-' . $v['external_id'];
+            }
+
             $attributeValueIds = [];
 
             foreach ($v['attributes'] as $attrName => $attrValue) {
@@ -673,6 +692,15 @@ class IntegrationImportService
                     $variant->update(['image' => $downloaded]);
                 }
             }
+
+            $syncedIds[] = $variant->id;
+        }
+
+        // Variants of this product that the store no longer has (including
+        // the single merged row older imports left behind) are switched off,
+        // not deleted, so past sales and stock history keep their variant.
+        if (!empty($syncedIds)) {
+            $product->variants()->whereNotIn('id', $syncedIds)->where('is_active', true)->update(['is_active' => false]);
         }
     }
 

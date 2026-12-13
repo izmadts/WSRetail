@@ -45,7 +45,7 @@ class Product extends Model
         parent::boot();
 
         static::creating(function ($product) {
-            $product->slug = Str::slug($product->name);
+            $product->slug = static::uniqueSlug($product->name);
             if (empty($product->code)) {
                 // Temporary placeholder, unique on its own - swapped for the
                 // real id-based code right after insert (see created()
@@ -66,8 +66,27 @@ class Product extends Model
         });
 
         static::updating(function ($product) {
-            $product->slug = Str::slug($product->name);
+            // Only a rename changes the URL; any other edit keeps it.
+            if ($product->isDirty('name') || empty($product->slug)) {
+                $product->slug = static::uniqueSlug($product->name, $product->id);
+            }
         });
+    }
+
+    /**
+     * slug is unique, but names need not be (a WooCommerce store can have
+     * several products with the same name; importing the second one used
+     * to fail on the duplicate slug). A taken slug gets -2, -3, ...
+     */
+    public static function uniqueSlug(string $name, ?int $ignoreId = null): string
+    {
+        $base = Str::slug($name) ?: 'product';
+        $slug = $base;
+        $n = 2;
+        while (static::where('slug', $slug)->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))->exists()) {
+            $slug = $base . '-' . $n++;
+        }
+        return $slug;
     }
 
     // Relationships
