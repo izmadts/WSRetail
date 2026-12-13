@@ -36,6 +36,9 @@ class ProductController extends Controller
             'unit' => ['required', 'string', 'max:50', Rule::in(Unit::forProductForm()->pluck('name')->all())],
             'purchase_price' => 'required_if:has_variants,0|nullable|numeric|min:0',
             'sale_price' => 'required_if:has_variants,0|nullable|numeric|min:0',
+            // Display-only "was" price; must be above sale_price to mean
+            // anything. Ignored for variant products (cleared below).
+            'compare_at_price' => $request->boolean('has_variants') ? 'nullable' : 'nullable|numeric|gt:sale_price',
             'wholesale_price' => 'nullable|numeric|min:0',
             'current_stock' => 'nullable|numeric|min:0',
             'min_stock_level' => 'nullable|numeric|min:0',
@@ -98,6 +101,11 @@ class ProductController extends Controller
         // COGS on sale). sale_price/wholesale_price genuinely stay unused
         // either way - customers only ever buy a priced variant, never the
         // bare product (see the customer API's ProductController::index).
+        if ($validated['has_variants']) {
+            // Variants carry their own prices; a product-level "was" price
+            // would sit next to the wrong figure.
+            $validated['compare_at_price'] = null;
+        }
         if ($validated['has_variants'] && !$validated['use_shared_stock']) {
             $validated['purchase_price'] = 0;
             $validated['sale_price'] = 0;
@@ -171,6 +179,9 @@ class ProductController extends Controller
             'unit' => ['required', 'string', 'max:50', Rule::in(Unit::forProductForm($product->unit)->pluck('name')->all())],
             'purchase_price' => 'required_if:has_variants,0|nullable|numeric|min:0',
             'sale_price' => 'required_if:has_variants,0|nullable|numeric|min:0',
+            // Display-only "was" price; must be above sale_price to mean
+            // anything. Ignored for variant products (cleared below).
+            'compare_at_price' => ($product->has_variants || $request->boolean('has_variants')) ? 'nullable' : 'nullable|numeric|gt:sale_price',
             'wholesale_price' => 'nullable|numeric|min:0',
             'min_stock_level' => 'nullable|numeric|min:0',
             'max_stock_level' => 'nullable|numeric|min:0',
@@ -246,6 +257,11 @@ class ProductController extends Controller
         // purchase_price stays real (it's what values the bulk stock in
         // the ledger); only sale/wholesale price stay unused since
         // customers only ever buy a priced variant.
+        if ($validated['has_variants']) {
+            // Variants carry their own prices; a product-level "was" price
+            // would sit next to the wrong figure.
+            $validated['compare_at_price'] = null;
+        }
         if ($validated['has_variants'] && !$validated['use_shared_stock']) {
             $validated['purchase_price'] = 0;
             $validated['sale_price'] = 0;

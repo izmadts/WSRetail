@@ -32,6 +32,11 @@ class ProductResource extends JsonResource
             // rates must never be sent to shoppers or competitors. For a
             // variant product this is the cheapest variant ("from" price).
             'sale_price' => (float) ($this->has_variants ? ($variants->min('sale_price') ?? 0) : $this->sale_price),
+            // Optional "was" price for a struck-through discount display;
+            // only for a plain product and only when above sale_price.
+            'compare_at_price' => (!$this->has_variants && $this->compare_at_price !== null && (float) $this->compare_at_price > (float) $this->sale_price)
+                ? (float) $this->compare_at_price
+                : null,
             'current_stock' => $stock,
             'in_stock' => $stock > 0,
             'weight' => $this->weight !== null ? (float) $this->weight : null,

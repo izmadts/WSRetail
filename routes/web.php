@@ -31,6 +31,7 @@ use App\Http\Controllers\Admin\ActivityLogController;
 use App\Http\Controllers\Admin\SettingsController;
 use App\Http\Controllers\Admin\EcommerceSettingsController;
 use App\Http\Controllers\Admin\AppearanceSettingsController;
+use App\Http\Controllers\Admin\MarketingSettingsController;
 use App\Http\Controllers\Admin\ApiSystemController;
 use App\Http\Controllers\Admin\CustomerGroupController;
 use App\Http\Controllers\Admin\LocationController;
@@ -603,6 +604,9 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,manager,
 
             Route::get('/appearance', [AppearanceSettingsController::class, 'edit'])->name('appearance');
             Route::post('/appearance', [AppearanceSettingsController::class, 'update'])->name('appearance.update');
+
+            Route::get('/marketing', [MarketingSettingsController::class, 'edit'])->name('marketing');
+            Route::post('/marketing', [MarketingSettingsController::class, 'update'])->name('marketing.update');
         });
     });
 

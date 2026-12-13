@@ -85,6 +85,18 @@
                     @error('sale_price')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
                 </div>
 
+                <!-- Compare-at Price -->
+                <div x-show="!hasVariants">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">
+                        Compare-at Price
+                        <x-help-tooltip>Optional "was" price shown struck through on the online store, e.g. Rs 2,000 next to a Sale Price of Rs 1,499. Must be higher than the Sale Price. Orders are always charged the Sale Price.</x-help-tooltip>
+                    </label>
+                    <input type="number" step="0.01" name="compare_at_price" value="{{ old('compare_at_price', '') }}"
+                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 @error('compare_at_price') border-red-500 @enderror"
+                        min="0" placeholder="Leave blank for no discount">
+                    @error('compare_at_price')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
+                </div>
+
                 <!-- Wholesale Price -->
                 <div x-show="!hasVariants">
                     <label class="block text-sm font-medium text-gray-700 mb-1">

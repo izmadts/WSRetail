@@ -13,7 +13,7 @@ class Product extends Model
 
     protected $fillable = [
         'code', 'name', 'slug', 'legacy_slug', 'category_id', 'unit',
-        'purchase_price', 'sale_price', 'wholesale_price',
+        'purchase_price', 'sale_price', 'compare_at_price', 'wholesale_price',
         'current_stock', 'min_stock_level', 'max_stock_level',
         'barcode', 'description', 'short_description', 'brand',
         'weight', 'length', 'width', 'height',
@@ -24,6 +24,7 @@ class Product extends Model
     protected $casts = [
         'purchase_price' => 'decimal:2',
         'sale_price' => 'decimal:2',
+        'compare_at_price' => 'decimal:2',
         'wholesale_price' => 'decimal:2',
         'current_stock' => 'decimal:2',
         'min_stock_level' => 'decimal:2',

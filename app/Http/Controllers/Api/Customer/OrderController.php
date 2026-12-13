@@ -6,6 +6,7 @@ use App\Models\Sale;
 use App\Models\Product;
 use App\Models\Setting;
 use App\Http\Resources\Api\SaleResource;
+use App\Services\MetaConversionsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -123,6 +124,14 @@ class OrderController extends ApiController
             // Required for a variant product (it has no price/stock of its
             // own), refused for a plain one - checked per line below.
             'items.*.product_variant_id' => 'nullable|integer',
+            // Optional ad-tracking context from the storefront, used only to
+            // report the purchase to Meta's Conversions API (see
+            // MetaConversionsService). Never stored on the order.
+            'tracking' => 'nullable|array',
+            'tracking.event_id' => 'nullable|string|max:100',
+            'tracking.event_source_url' => 'nullable|string|max:1000',
+            'tracking.fbp' => 'nullable|string|max:500',
+            'tracking.fbc' => 'nullable|string|max:500',
         ]);
 
         if ($validator->fails()) {
@@ -235,6 +244,16 @@ class OrderController extends ApiController
 
             return $sale;
         });
+
+        // After the response is sent, so a slow or failing Meta API never
+        // delays or breaks checkout.
+        $meta = app(MetaConversionsService::class);
+        if ($meta->isConfigured()) {
+            $tracking = $validated['tracking'] ?? [];
+            $ip = $request->ip();
+            $userAgent = substr((string) $request->userAgent(), 0, 500);
+            dispatch(fn () => $meta->sendPurchase($sale->fresh(), $tracking, $ip, $userAgent))->afterResponse();
+        }
 
         return $this->success(
             new SaleResource($sale->load('items.product', 'items.variant')),

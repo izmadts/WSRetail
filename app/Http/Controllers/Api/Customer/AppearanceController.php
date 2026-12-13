@@ -37,6 +37,21 @@ class AppearanceController extends ApiController
             'section_colors' => array_merge($colorDefaults, json_decode(Setting::get('storefront_section_colors', '{}'), true) ?: []),
             'guest_browsing_enabled' => Setting::get('storefront_guest_browsing_enabled', '1') === '1',
             'allow_backorders' => Setting::get('storefront_allow_backorders', '0') === '1',
+            // Settings > Ecommerce > Marketing. Public IDs only - the Meta
+            // Conversions API token is never sent (see MetaConversionsService).
+            // Blank = that tag/button is off on the storefront.
+            'marketing' => [
+                'meta_pixel_id' => Setting::get('marketing_meta_pixel_id', ''),
+                'ga4_measurement_id' => Setting::get('marketing_ga4_measurement_id', ''),
+                'google_ads_id' => Setting::get('marketing_google_ads_id', ''),
+                'google_ads_purchase_label' => Setting::get('marketing_google_ads_purchase_label', ''),
+                'tiktok_pixel_id' => Setting::get('marketing_tiktok_pixel_id', ''),
+                'whatsapp_number' => Setting::get('marketing_whatsapp_number', ''),
+                'whatsapp_message' => Setting::get('marketing_whatsapp_message', ''),
+                'whatsapp_order_enabled' => Setting::get('marketing_whatsapp_order_enabled', '0') === '1',
+                // ISO code sent with ad/analytics purchase values.
+                'currency' => Setting::get('currency_code', 'PKR'),
+            ],
         ]);
     }
 }

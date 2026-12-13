@@ -68,4 +68,13 @@ return [
         'recheck_interval_hours' => env('LICENSE_RECHECK_INTERVAL_HOURS', 6),
     ],
 
+
+    // Meta Conversions API (App\Services\MetaConversionsService). The pixel
+    // ID and access token are store settings (Settings > Ecommerce >
+    // Marketing), not env values; only the Graph API version lives here.
+    'meta' => [
+        'graph_version' => env('META_GRAPH_VERSION', 'v24.0'),
+        'timeout' => env('META_HTTP_TIMEOUT', 5),
+    ],
+
 ];
