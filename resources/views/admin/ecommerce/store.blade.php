@@ -58,6 +58,43 @@
         </div>
     </div>
 
+    {{-- Storefront options --}}
+    <div class="bg-white rounded-xl shadow-card overflow-hidden">
+        <div class="px-6 py-4 border-b border-gray-200">
+            <h4 class="text-lg font-semibold text-gray-900"><i class="fas fa-sliders-h text-purple-600 mr-2"></i> Storefront Options</h4>
+            <p class="mt-1 text-sm text-gray-500">Product page and checkout behaviour on the storefront.</p>
+        </div>
+        <div class="p-6 space-y-5">
+            <div>
+                <input type="hidden" name="storefront_buy_now_enabled" value="0">
+                <label class="inline-flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" name="storefront_buy_now_enabled" value="1"
+                        {{ old('storefront_buy_now_enabled', $options['storefront_buy_now_enabled']) ? 'checked' : '' }}
+                        class="w-4 h-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500">
+                    <span class="text-sm font-medium text-gray-700">Show "Buy now" on product pages</span>
+                </label>
+                <p class="mt-1 text-xs text-gray-500">Adds the item to the cart and goes straight to checkout.</p>
+            </div>
+            <div>
+                <input type="hidden" name="storefront_city_suggestions_enabled" value="0">
+                <label class="inline-flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" name="storefront_city_suggestions_enabled" value="1"
+                        {{ old('storefront_city_suggestions_enabled', $options['storefront_city_suggestions_enabled']) ? 'checked' : '' }}
+                        class="w-4 h-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500">
+                    <span class="text-sm font-medium text-gray-700">Suggest Pakistani cities at checkout</span>
+                </label>
+                <p class="mt-1 text-xs text-gray-500">Only suggestions while typing - customers can still enter any city. Turn off if you sell outside Pakistan.</p>
+            </div>
+            <div>
+                <label for="storefront_checkout_notes" class="block text-sm font-medium text-gray-700 mb-1">Checkout reassurance notes</label>
+                <textarea id="storefront_checkout_notes" name="storefront_checkout_notes" rows="3" maxlength="600"
+                    class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500">{{ old('storefront_checkout_notes', $options['storefront_checkout_notes']) }}</textarea>
+                <p class="mt-1 text-xs text-gray-500">One per line (up to 5), shown with a tick under the order button. Leave empty to show none - e.g. remove the cash line if you don't offer Cash on Delivery.</p>
+                @error('storefront_checkout_notes')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror
+            </div>
+        </div>
+    </div>
+
     <div class="flex gap-3">
         <button type="submit" class="px-4 py-2 bg-purple-600 text-white rounded-lg font-medium hover:bg-purple-700 transition-colors duration-200">
             <i class="fas fa-save mr-1"></i> Save Store Settings

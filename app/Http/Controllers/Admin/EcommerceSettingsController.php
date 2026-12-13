@@ -31,12 +31,14 @@ class EcommerceSettingsController extends Controller
             'store_email' => Setting::get('store_email', ''),
         ];
 
-        return view('admin.ecommerce.store', compact('settings'));
+        $options = \App\Support\StorefrontOptions::forForm();
+
+        return view('admin.ecommerce.store', compact('settings', 'options'));
     }
 
     public function updateStore(Request $request)
     {
-        $validated = $request->validate([
+        $validated = $request->validate(\App\Support\StorefrontOptions::rules() + [
             'storefront_url' => 'nullable|url|max:255',
             'store_address' => 'nullable|string|max:500',
             // Digits/spaces/+/-/()/. only - loose enough for any country's
@@ -50,6 +52,7 @@ class EcommerceSettingsController extends Controller
         Setting::set('store_address', $validated['store_address'] ?? '');
         Setting::set('store_phone', $validated['store_phone'] ?? '');
         Setting::set('store_email', $validated['store_email'] ?? '');
+        \App\Support\StorefrontOptions::save($request);
 
         return back()->with('success', 'Store settings saved.');
     }
@@ -119,7 +122,10 @@ class EcommerceSettingsController extends Controller
             'shipping_free_threshold' => Setting::get('shipping_free_threshold', ''),
         ];
 
-        return view('admin.ecommerce.shipping', compact('settings'));
+        // Courier companies (Leopards) are connected on this same tab.
+        $leopards = \App\Models\Integration::firstOrCreate(['platform' => 'leopards'], ['status' => 'disconnected']);
+
+        return view('admin.ecommerce.shipping', compact('settings', 'leopards'));
     }
 
     public function updateShipping(Request $request)

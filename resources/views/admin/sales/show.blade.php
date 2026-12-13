@@ -109,7 +109,7 @@
                                 <option value="{{ $city['id'] }}" @selected(old('destination_city_id', $courier['city_id']) == $city['id'])>{{ $city['name'] }}</option>
                                 @endforeach
                             </select>
-                            @if(empty($courier['cities']))<p class="text-xs text-red-600 mt-1">Could not load the Leopards city list - check the connection under Integrations.</p>@endif
+                            @if(empty($courier['cities']))<p class="text-xs text-red-600 mt-1">Could not load the Leopards city list - check the connection under Settings &gt; Ecommerce &gt; Shipping.</p>@endif
                         </div>
                         <div><label class="block text-xs text-gray-500 mb-1">Receiver name *</label><input type="text" name="consignee_name" required maxlength="100" value="{{ old('consignee_name', $courier['name']) }}" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"></div>
                         <div class="grid grid-cols-2 gap-2">

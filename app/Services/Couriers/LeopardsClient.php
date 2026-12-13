@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Http;
 /**
  * Leopards Courier merchant API (Pakistan): city list, packet booking and
  * tracking. Credentials live encrypted on the "leopards" Integration row,
- * entered per install under Integrations, so every WSRetail customer uses
+ * entered per install under Settings > Ecommerce > Shipping, so every WSRetail customer uses
  * their own Leopards account.
  *
  * Leopards' public docs are thin; field names follow their merchant API

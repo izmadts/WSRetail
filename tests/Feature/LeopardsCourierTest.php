@@ -64,7 +64,7 @@ class LeopardsCourierTest extends TestCase
     {
         Http::fake(['merchantapi.leopardscourier.com/api/getAllCities/*' => Http::response(self::CITIES)]);
 
-        $this->actingAs($this->admin())->post(route('admin.integrations.leopards.connect'), [
+        $this->actingAs($this->admin())->post(route('admin.settings.ecommerce.shipping.leopards.connect'), [
             'api_key' => 'KEY12345', 'api_password' => 'secret-pass', 'origin_city' => 'self', 'shipper_name' => 'HerbWish',
         ])->assertSessionHas('success');
 
@@ -74,10 +74,10 @@ class LeopardsCourierTest extends TestCase
         $this->assertStringNotContainsString('secret-pass', $row->getRawOriginal('credentials'));
 
         // The page never echoes the key or password back.
-        $this->get(route('admin.integrations.index'))->assertOk()->assertDontSee('secret-pass')->assertDontSee('KEY12345')->assertSee('2345');
+        $this->get(route('admin.settings.ecommerce.shipping'))->assertOk()->assertSee('Leopards Courier')->assertDontSee('secret-pass')->assertDontSee('KEY12345')->assertSee('2345');
 
         // Re-saving with blank key/password keeps them.
-        $this->post(route('admin.integrations.leopards.connect'), ['origin_city' => '475'])->assertSessionHas('success');
+        $this->post(route('admin.settings.ecommerce.shipping.leopards.connect'), ['origin_city' => '475'])->assertSessionHas('success');
         $row->refresh();
         $this->assertSame('KEY12345', $row->credentials['api_key']);
         $this->assertSame('475', $row->credentials['origin_city']);
@@ -87,7 +87,7 @@ class LeopardsCourierTest extends TestCase
     {
         Http::fake(['*' => Http::response(['status' => 0, 'error' => 'Invalid API Key'])]);
 
-        $this->actingAs($this->admin())->post(route('admin.integrations.leopards.connect'), [
+        $this->actingAs($this->admin())->post(route('admin.settings.ecommerce.shipping.leopards.connect'), [
             'api_key' => 'WRONGKEY1', 'api_password' => 'x',
         ])->assertSessionHas('error', 'Could not connect to Leopards: Leopards: Invalid API Key');
 

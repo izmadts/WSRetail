@@ -52,6 +52,8 @@ class AppearanceController extends ApiController
                 // ISO code sent with ad/analytics purchase values.
                 'currency' => Setting::get('currency_code', 'PKR'),
             ],
+            // Storefront behaviour toggles (Settings > Ecommerce > Store).
+            'storefront_options' => \App\Support\StorefrontOptions::forApi(),
         ]);
     }
 }

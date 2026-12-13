@@ -606,6 +606,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,manager,
 
             Route::get('/shipping', [EcommerceSettingsController::class, 'shipping'])->name('shipping');
             Route::post('/shipping', [EcommerceSettingsController::class, 'updateShipping'])->name('shipping.update');
+            Route::post('/shipping/leopards/connect', [ShipmentController::class, 'connectLeopards'])->name('shipping.leopards.connect');
+            Route::post('/shipping/leopards/disconnect', [ShipmentController::class, 'disconnectLeopards'])->name('shipping.leopards.disconnect');
 
             Route::get('/appearance', [AppearanceSettingsController::class, 'edit'])->name('appearance');
             Route::post('/appearance', [AppearanceSettingsController::class, 'update'])->name('appearance.update');
@@ -627,8 +629,6 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,manager,
         Route::post('/woocommerce/connect', [IntegrationController::class, 'connectWooCommerce'])->name('woocommerce.connect');
         Route::post('/woocommerce/disconnect', [IntegrationController::class, 'disconnectWooCommerce'])->name('woocommerce.disconnect');
         Route::post('/woocommerce/import/{type}', [IntegrationController::class, 'stageImport'])->name('woocommerce.import');
-        Route::post('/leopards/connect', [ShipmentController::class, 'connectLeopards'])->name('leopards.connect');
-        Route::post('/leopards/disconnect', [ShipmentController::class, 'disconnectLeopards'])->name('leopards.disconnect');
 
         Route::get('/imports/{batch}', [IntegrationController::class, 'reviewImport'])->name('imports.review');
         Route::post('/imports/{batch}/commit', [IntegrationController::class, 'commitImport'])->name('imports.commit');

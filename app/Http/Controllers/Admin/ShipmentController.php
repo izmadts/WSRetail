@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Courier bookings: connecting the Leopards account (Integrations page,
+ * Courier bookings: connecting the Leopards account (Settings > Ecommerce > Shipping,
  * admin-only) and booking / tracking / voiding a shipment from a sale.
  */
 class ShipmentController extends Controller
@@ -101,7 +101,7 @@ class ShipmentController extends Controller
     {
         $client = LeopardsClient::connected();
         if (!$client) {
-            return back()->with('error', 'Connect Leopards under Integrations first.');
+            return back()->with('error', 'Connect Leopards under Settings > Ecommerce > Shipping first.');
         }
 
         if (!in_array($sale->status, ['confirmed', 'partial', 'paid'], true)) {

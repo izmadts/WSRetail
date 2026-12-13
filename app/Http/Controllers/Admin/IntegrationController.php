@@ -31,9 +31,7 @@ class IntegrationController extends Controller
 
         $redirectCount = UrlRedirect::count();
 
-        $leopards = Integration::firstOrCreate(['platform' => 'leopards'], ['status' => 'disconnected']);
-
-        return view('admin.integrations.index', compact('woocommerce', 'recentBatches', 'redirectCount', 'leopards'));
+        return view('admin.integrations.index', compact('woocommerce', 'recentBatches', 'redirectCount'));
     }
 
     public function connectWooCommerce(Request $request)

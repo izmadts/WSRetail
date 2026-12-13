@@ -234,4 +234,41 @@ class StorefrontMarketingTest extends TestCase
         $this->actingAs($admin)->get(route('admin.products.create'))->assertOk()->assertSee('Compare-at Price');
         $this->actingAs($admin)->get(route('admin.products.edit', $product))->assertOk()->assertSee('Compare-at Price');
     }
+
+    public function test_storefront_options_default_on_and_can_be_changed(): void
+    {
+        $this->getJson('/api/v1/customer/appearance')->assertOk()
+            ->assertJsonPath('data.storefront_options.buy_now_enabled', true)
+            ->assertJsonPath('data.storefront_options.city_suggestions_enabled', true)
+            ->assertJsonPath('data.storefront_options.checkout_notes', [
+                'Pay cash when your parcel arrives',
+                'We call or WhatsApp you to confirm before dispatch',
+            ]);
+
+        $admin = $this->admin();
+        $this->actingAs($admin)->get(route('admin.settings.ecommerce.store'))->assertOk()->assertSee('Storefront Options');
+        $this->get(route('admin.settings.ecommerce.marketing'))->assertOk()->assertDontSee('Storefront Options');
+
+        $this->actingAs($admin)->post(route('admin.settings.ecommerce.store.update'), [
+            'storefront_buy_now_enabled' => '0',
+            'storefront_city_suggestions_enabled' => '0',
+            'storefront_checkout_notes' => "  Free delivery over Rs 2,000 \r\n\r\nEasy 7-day returns",
+        ])->assertSessionHasNoErrors();
+
+        $this->getJson('/api/v1/customer/appearance')
+            ->assertJsonPath('data.storefront_options.buy_now_enabled', false)
+            ->assertJsonPath('data.storefront_options.city_suggestions_enabled', false)
+            ->assertJsonPath('data.storefront_options.checkout_notes', ['Free delivery over Rs 2,000', 'Easy 7-day returns']);
+
+        // Empty notes hide them (not a fallback to the defaults); fields left
+        // out of a request are not touched.
+        $this->post(route('admin.settings.ecommerce.store.update'), ['storefront_checkout_notes' => ''])->assertSessionHasNoErrors();
+        $this->getJson('/api/v1/customer/appearance')
+            ->assertJsonPath('data.storefront_options.checkout_notes', [])
+            ->assertJsonPath('data.storefront_options.buy_now_enabled', false);
+
+        $this->post(route('admin.settings.ecommerce.store.update'), [
+            'storefront_checkout_notes' => implode("\n", array_fill(0, 6, 'line')),
+        ])->assertSessionHasErrors('storefront_checkout_notes');
+    }
 }
