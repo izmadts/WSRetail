@@ -183,6 +183,8 @@
                     @error('description')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
                 </div>
 
+                @include('admin.products.partials.store-page', ['product' => $product])
+
                 <!-- Variants -->
                 <div class="md:col-span-2 border-t border-gray-200 pt-4">
                     <label class="flex items-center gap-2 mb-1" :class="alreadyHasVariants ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'">

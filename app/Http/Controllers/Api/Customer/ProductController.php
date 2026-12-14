@@ -20,6 +20,8 @@ class ProductController extends ApiController
             ->where('is_retail', true)
             ->sellable()
             ->with('category', 'variants.attributeValues.attribute', 'images')
+            ->withCount(['reviews' => fn ($q) => $q->where('status', 'approved')])
+            ->withAvg(['reviews' => fn ($q) => $q->where('status', 'approved')], 'rating')
             ->orderBy('name');
 
         // Out-of-stock products stay hidden from the catalog by default -

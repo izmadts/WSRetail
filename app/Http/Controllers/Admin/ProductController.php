@@ -40,6 +40,7 @@ class ProductController extends Controller
             // anything. Ignored for variant products (cleared below).
             'compare_at_price' => $request->boolean('has_variants') ? 'nullable' : 'nullable|numeric|gt:sale_price',
             'course_days' => 'nullable|integer|min:1|max:365',
+            ...\App\Support\ProductStorePage::rules(),
             'wholesale_price' => 'nullable|numeric|min:0',
             'current_stock' => 'nullable|numeric|min:0',
             'min_stock_level' => 'nullable|numeric|min:0',
@@ -64,6 +65,7 @@ class ProductController extends Controller
         $validated['is_wholesale'] = $request->boolean('is_wholesale');
         $validated['has_variants'] = $request->boolean('has_variants');
         $validated['use_shared_stock'] = $validated['has_variants'] && $request->boolean('use_shared_stock');
+        $validated = array_merge($validated, \App\Support\ProductStorePage::fromRequest($request, $validated['has_variants']));
 
         if (!$validated['is_retail'] && !$validated['is_wholesale']) {
             return back()->withErrors(['is_retail' => 'Product must be available for at least Retail or Wholesale.'])->withInput();
@@ -184,6 +186,7 @@ class ProductController extends Controller
             // anything. Ignored for variant products (cleared below).
             'compare_at_price' => ($product->has_variants || $request->boolean('has_variants')) ? 'nullable' : 'nullable|numeric|gt:sale_price',
             'course_days' => 'nullable|integer|min:1|max:365',
+            ...\App\Support\ProductStorePage::rules(),
             'wholesale_price' => 'nullable|numeric|min:0',
             'min_stock_level' => 'nullable|numeric|min:0',
             'max_stock_level' => 'nullable|numeric|min:0',
@@ -217,6 +220,7 @@ class ProductController extends Controller
         // two incompatible meanings of current_stock, so it's fixed at
         // creation and simply carried forward here untouched.
         $validated['use_shared_stock'] = $product->use_shared_stock;
+        $validated = array_merge($validated, \App\Support\ProductStorePage::fromRequest($request, $validated['has_variants']));
 
         if (!$validated['is_retail'] && !$validated['is_wholesale']) {
             return back()->withErrors(['is_retail' => 'Product must be available for at least Retail or Wholesale.'])->withInput();

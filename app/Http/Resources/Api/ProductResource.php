@@ -25,6 +25,23 @@ class ProductResource extends JsonResource
             'description' => $this->description,
             'short_description' => $this->short_description,
             'brand' => $this->brand,
+            // Product page sections (blank = hidden) and pack offers - see
+            // App\Support\ProductStorePage.
+            'benefits' => $this->lines($this->benefits),
+            'ingredients' => $this->ingredients,
+            'how_to_use' => $this->how_to_use,
+            'precautions' => $this->precautions,
+            'urdu_description' => $this->urdu_description,
+            'faqs' => array_values($this->faqs ?? []),
+            'pack_offers' => \App\Support\ProductStorePage::packs($this->resource),
+            // Approved reviews, when the listing loaded the aggregates.
+            'rating' => $this->when(
+                array_key_exists('reviews_count', $this->resource->getAttributes()),
+                fn () => [
+                    'average' => $this->reviews_avg_rating !== null ? round((float) $this->reviews_avg_rating, 1) : null,
+                    'count' => (int) $this->reviews_count,
+                ]
+            ),
             'unit' => $this->unit,
             // Retail price only. This resource feeds the customer API, which
             // is retail-only (OrderController::resolveChannel) and partly
@@ -71,5 +88,10 @@ class ProductResource extends JsonResource
                     : (object) [],
             ])->all(),
         ];
+    }
+
+    private function lines(?string $text): array
+    {
+        return array_values(array_filter(array_map('trim', preg_split('/\R/', (string) $text))));
     }
 }

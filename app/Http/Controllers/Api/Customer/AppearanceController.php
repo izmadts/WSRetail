@@ -54,6 +54,9 @@ class AppearanceController extends ApiController
             ],
             // Storefront behaviour toggles (Settings > Ecommerce > Store).
             'storefront_options' => \App\Support\StorefrontOptions::forApi(),
+            // Reviews, coupons, prepaid discount and checkout upsell
+            // (Settings > Ecommerce > Reviews / Offers).
+            'sales' => \App\Support\SalesSettings::forApi(),
         ]);
     }
 }

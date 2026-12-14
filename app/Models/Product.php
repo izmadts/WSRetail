@@ -16,6 +16,7 @@ class Product extends Model
         'purchase_price', 'sale_price', 'compare_at_price', 'course_days', 'wholesale_price',
         'current_stock', 'min_stock_level', 'max_stock_level',
         'barcode', 'description', 'short_description', 'brand',
+        'benefits', 'ingredients', 'how_to_use', 'precautions', 'urdu_description', 'faqs', 'pack_offers',
         'weight', 'length', 'width', 'height',
         'image', 'is_active',
         'is_retail', 'is_wholesale', 'has_variants', 'use_shared_stock',
@@ -38,6 +39,8 @@ class Product extends Model
         'is_wholesale' => 'boolean',
         'has_variants' => 'boolean',
         'use_shared_stock' => 'boolean',
+        'faqs' => 'array',
+        'pack_offers' => 'array',
     ];
 
     // Auto generate code and slug
@@ -104,6 +107,11 @@ class Product extends Model
     // The single 'image' column stays the primary/thumbnail everything
     // already reads; this is the rest of the gallery (see product_images
     // migration - most e-commerce CMSs expose multiple product images).
+    public function reviews()
+    {
+        return $this->hasMany(ProductReview::class);
+    }
+
     public function images()
     {
         return $this->hasMany(ProductImage::class)->orderBy('sort_order');

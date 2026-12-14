@@ -315,6 +315,8 @@ JSON,
                     'items' => 'array, required, min 1 item',
                     'items.*.product_id' => 'integer, required',
                     'items.*.quantity' => 'numeric, required, min 0.01',
+                    'items.*.upsell' => 'boolean, optional - the line added from the checkout offer (Settings > Ecommerce > Offers); priced at the offer price for one unit.',
+                    'coupon_code' => 'string, optional - refused with 422 (and errors.coupon_code) when not usable, rather than silently dropped. Pack offers, coupon, prepaid discount and shipping are all priced server-side, exactly as POST /public/checkout/quote previews them.',
                 ],
                 'response' => <<<'JSON'
 {
@@ -330,6 +332,34 @@ JSON,
   }
 }
 JSON,
+            ])
+
+            @include('admin.system._endpoint', [
+                'base' => '/api/v1/customer', 'method' => 'POST', 'path' => '/public/checkout/quote', 'auth' => false,
+                'description' => 'Price a cart without placing it: pack offers, checkout upsell, coupon, prepaid discount (when payment_method is one of the prepaid options) and shipping. Public so a guest sees totals before connecting. An unusable coupon comes back as coupon_error with the rest still priced.',
+                'body' => ['items' => 'same as POST /orders', 'coupon_code' => 'string, optional', 'payment_method' => 'string, optional', 'phone' => 'string, optional - enables the once-per-customer coupon check'],
+                'response' => <<<'JSON'
+{ "success": true, "data": { "items": [{"product_id":7,"name":"Hair Oil","quantity":3,"unit_price":1300,"total_price":3900,"pack":{"qty":3,"price":3900,"label":"3-month course"},"upsell":false}],
+  "sub_total": 3900, "discount": 390, "discount_details": [{"type":"coupon","code":"HERB10","amount":390,"free_shipping":false}],
+  "coupon_code": "HERB10", "coupon_error": null, "shipping": 200, "total": 3710 } }
+JSON,
+            ])
+
+            @include('admin.system._endpoint', [
+                'base' => '/api/v1/customer', 'method' => 'GET', 'path' => '/public/products/{id}/reviews', 'auth' => false,
+                'description' => 'Published reviews of a product, newest first, with summary {average, count, breakdown}. Product listings also carry rating {average, count}.',
+                'query' => ['page' => 'integer, optional', 'per_page' => 'integer, optional, max 50'],
+            ])
+
+            @include('admin.system._endpoint', [
+                'base' => '/api/v1/customer', 'method' => 'POST', 'path' => '/products/{id}/reviews', 'auth' => true,
+                'description' => 'Write a review as the connected customer (one per product). Settings > Ecommerce > Reviews decides whether only buyers may review and whether it is published straight away (data.status approved|pending).',
+                'body' => ['rating' => 'integer 1-5, required', 'body' => 'string, optional', 'name' => 'string, optional (defaults to the customer name)', 'city' => 'string, optional'],
+            ])
+
+            @include('admin.system._endpoint', [
+                'base' => '/api/v1/customer', 'method' => 'GET', 'path' => '/public/landing-pages/{slug}', 'auth' => false,
+                'description' => 'An ad landing page (Settings > Ecommerce > Landing Pages): headline, offer, benefits, hero_image (relative path), the product (same shape as /public/products) and up to 6 reviews. 404 when missing or switched off.',
             ])
 
             @include('admin.system._endpoint', ['base' => '/api/v1/customer', 'method' => 'GET', 'path' => '/orders/{id}', 'auth' => true, 'description' => 'Single order with items and payment history.'])

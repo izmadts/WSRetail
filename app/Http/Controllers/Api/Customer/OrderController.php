@@ -3,10 +3,10 @@
 namespace App\Http\Controllers\Api\Customer;
 
 use App\Models\Sale;
-use App\Models\Product;
-use App\Models\Setting;
 use App\Http\Resources\Api\SaleResource;
 use App\Services\MetaConversionsService;
+use App\Services\Storefront\CheckoutPricing;
+use App\Services\Storefront\CheckoutPricingException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -51,37 +51,53 @@ class OrderController extends ApiController
     }
 
     /**
-     * The customer/storefront API is a retail-only channel, full stop -
-     * not conditional on customer_group. A customer's customer_group still
-     * exists and still defaults to Retail at /connect (useful for
-     * reporting/reconciliation elsewhere in WSRetail), but this endpoint
-     * set never consults it: every order here prices and filters against
-     * sale_price/is_retail, regardless of what an admin later sets that
-     * field to for other purposes.
+     * Storefront checkout preview: prices the cart exactly as placing the
+     * order would (pack offers, upsell, coupon, prepaid discount, shipping)
+     * without saving anything. Public, because a first-time shopper only
+     * connects when they press Place order.
      */
-    private function resolveChannel()
+    public function quote(Request $request, CheckoutPricing $pricing)
     {
-        return [
-            'price_field' => 'sale_price',
-            'availability_flag' => 'is_retail',
-            'label' => 'retail',
-        ];
-    }
+        $validator = Validator::make($request->all(), [
+            'payment_method' => 'nullable|string|max:100',
+            'coupon_code' => 'nullable|string|max:50',
+            'phone' => 'nullable|string|max:50',
+            'items' => 'required|array|min:1|max:50',
+            'items.*.product_id' => 'required|integer',
+            'items.*.quantity' => 'required|numeric|min:0.01',
+            'items.*.product_variant_id' => 'nullable|integer',
+            'items.*.upsell' => 'nullable|boolean',
+        ]);
+        if ($validator->fails()) {
+            return $this->error('Validation failed', 422, $validator->errors());
+        }
+        $v = $validator->validated();
 
-    /**
-     * Settings > Ecommerce > Shipping: a single flat rate, waived once the
-     * order subtotal reaches the free-shipping threshold (0/blank
-     * threshold = never free). Admin-created sales (POS/manual) never call
-     * this - shipping only applies to storefront checkout.
-     */
-    private function calculateShipping(float $subTotal): float
-    {
-        $threshold = Setting::get('shipping_free_threshold', '');
-        if ($threshold !== '' && $threshold !== null && $subTotal >= (float) $threshold) {
-            return 0.0;
+        try {
+            $priced = $pricing->price($v['items'], $v['coupon_code'] ?? null, $v['payment_method'] ?? null, \App\Support\Phone::normalize($v['phone'] ?? null));
+        } catch (CheckoutPricingException $e) {
+            return $this->error($e->getMessage(), 422);
         }
 
-        return (float) Setting::get('shipping_flat_rate', 0);
+        return $this->success([
+            'items' => array_map(fn ($i) => [
+                'product_id' => $i['product_id'],
+                'product_variant_id' => $i['product_variant_id'],
+                'name' => $i['_name'],
+                'quantity' => $i['quantity'],
+                'unit_price' => $i['unit_price'],
+                'total_price' => $i['total_price'],
+                'pack' => $i['_pack'],
+                'upsell' => $i['_upsell'],
+            ], $priced['items']),
+            'sub_total' => $priced['sub_total'],
+            'discount' => $priced['discount'],
+            'discount_details' => $priced['discount_details'],
+            'coupon_code' => $priced['coupon_code'],
+            'coupon_error' => $priced['coupon_error'],
+            'shipping' => $priced['shipping'],
+            'total' => $priced['total'],
+        ]);
     }
 
     public function store(Request $request)
@@ -124,6 +140,10 @@ class OrderController extends ApiController
             // Required for a variant product (it has no price/stock of its
             // own), refused for a plain one - checked per line below.
             'items.*.product_variant_id' => 'nullable|integer',
+            // The line the shopper added from the checkout offer
+            // (Settings > Ecommerce > Offers); priced at the offer price.
+            'items.*.upsell' => 'nullable|boolean',
+            'coupon_code' => 'nullable|string|max:50',
             // Optional ad-tracking context from the storefront, used only to
             // report the purchase to Meta's Conversions API (see
             // MetaConversionsService). Never stored on the order.
@@ -139,72 +159,7 @@ class OrderController extends ApiController
         }
 
         $validated = $validator->validated();
-        $channel = $this->resolveChannel();
         $customer = $this->customer();
-
-        // Price is resolved server-side from the product record, never
-        // trusted from the app.
-        $itemsData = [];
-        $subTotal = 0;
-
-        foreach ($validated['items'] as $line) {
-            $product = Product::find($line['product_id']);
-
-            if (!$product || !$product->is_active) {
-                return $this->error("Product #{$line['product_id']} is not available.", 422);
-            }
-
-            if (!$product->{$channel['availability_flag']}) {
-                return $this->error("\"{$product->name}\" is not available for {$channel['label']} orders.", 422);
-            }
-
-            // A variant product's price and stock live on the chosen variant
-            // (its own columns are unused), so the line must name one.
-            $variant = null;
-            $variantId = $line['product_variant_id'] ?? null;
-            if ($product->has_variants) {
-                if (!$variantId) {
-                    return $this->error("Please choose an option (e.g. size or color) for \"{$product->name}\".", 422);
-                }
-                $variant = $product->variants()->where('id', $variantId)->where('is_active', true)->first();
-                if (!$variant) {
-                    return $this->error("The chosen option of \"{$product->name}\" is not available.", 422);
-                }
-            } elseif ($variantId) {
-                return $this->error("\"{$product->name}\" has no options to choose from.", 422);
-            }
-
-            $stockSource = $variant ?? $product;
-            $name = $variant ? "{$product->name} ({$variant->label})" : $product->name;
-
-            if ((float) $line['quantity'] > (float) $stockSource->current_stock && Setting::get('storefront_allow_backorders', '0') !== '1') {
-                return $this->error("Only " . (float) $stockSource->current_stock . " of \"{$name}\" is currently in stock.", 422);
-            }
-
-            $unitPrice = (float) ($channel['price_field'] === 'wholesale_price' ? $stockSource->wholesale_price : $stockSource->sale_price);
-
-            // Never let a line through at Rs 0 because a price is missing.
-            if ($unitPrice <= 0) {
-                return $this->error("\"{$name}\" has no price yet and can't be ordered online.", 422);
-            }
-
-            $totalPrice = round($unitPrice * (float) $line['quantity'], 2);
-            $subTotal += $totalPrice;
-
-            $itemsData[] = [
-                'product_id' => $product->id,
-                'product_variant_id' => $variant?->id,
-                'quantity' => $line['quantity'],
-                'unit_price' => $unitPrice,
-                'discount' => 0,
-                'tax' => 0,
-                'total_price' => $totalPrice,
-            ];
-        }
-
-        $shippingCost = $this->calculateShipping($subTotal);
-        $total = $subTotal + $shippingCost;
-
         // Online Order Desk: link the order to a normalised phone, and apply
         // the blocklist / per-day limit from Settings > Ecommerce > Orders.
         $contactPhone = \App\Support\Phone::normalize($validated['shipping_address']['phone'] ?? null)
@@ -223,7 +178,25 @@ class OrderController extends ApiController
             }
         }
 
-        $sale = DB::transaction(function () use ($customer, $validated, $itemsData, $subTotal, $shippingCost, $total, $contactPhone) {
+        // Prices are resolved server-side, never trusted from the app - see
+        // CheckoutPricing. A coupon the shopper typed must work, or the
+        // order is refused rather than placed at a price they didn't expect.
+        try {
+            $priced = app(CheckoutPricing::class)->price(
+                $validated['items'], $validated['coupon_code'] ?? null, $validated['payment_method'] ?? null, $contactPhone
+            );
+        } catch (CheckoutPricingException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+        if ($priced['coupon_error']) {
+            return $this->error($priced['coupon_error'], 422, ['coupon_code' => [$priced['coupon_error']]]);
+        }
+        $itemsData = CheckoutPricing::saleItems($priced);
+        $subTotal = $priced['sub_total'];
+        $shippingCost = $priced['shipping'];
+        $total = $priced['total'];
+
+        $sale = DB::transaction(function () use ($customer, $validated, $itemsData, $subTotal, $shippingCost, $total, $contactPhone, $priced) {
             $sale = Sale::create([
                 'customer_id' => $customer->id,
                 'source' => 'customer_app',
@@ -243,7 +216,10 @@ class OrderController extends ApiController
                     : null,
                 'status' => 'draft',
                 'sub_total' => $subTotal,
-                'discount' => 0,
+                'discount' => $priced['discount'],
+                'discount_type' => 'fixed',
+                'coupon_code' => $priced['coupon_code'],
+                'discount_details' => $priced['discount_details'] ?: null,
                 'tax' => 0,
                 'shipping_cost' => $shippingCost,
                 'total_amount' => $total,

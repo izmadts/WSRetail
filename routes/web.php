@@ -624,6 +624,26 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,manager,
             Route::get('/appearance', [AppearanceSettingsController::class, 'edit'])->name('appearance');
             Route::post('/appearance', [AppearanceSettingsController::class, 'update'])->name('appearance.update');
 
+            // Sales features: reviews, coupons/prepaid/upsell, ad landing pages.
+            Route::get('/reviews', [\App\Http\Controllers\Admin\ReviewSettingsController::class, 'index'])->name('reviews');
+            Route::post('/reviews/settings', [\App\Http\Controllers\Admin\ReviewSettingsController::class, 'updateSettings'])->name('reviews.settings');
+            Route::post('/reviews', [\App\Http\Controllers\Admin\ReviewSettingsController::class, 'store'])->name('reviews.store');
+            Route::put('/reviews/{review}', [\App\Http\Controllers\Admin\ReviewSettingsController::class, 'update'])->name('reviews.update');
+            Route::delete('/reviews/{review}', [\App\Http\Controllers\Admin\ReviewSettingsController::class, 'destroy'])->name('reviews.destroy');
+
+            Route::get('/offers', [\App\Http\Controllers\Admin\OfferSettingsController::class, 'index'])->name('offers');
+            Route::post('/offers/settings', [\App\Http\Controllers\Admin\OfferSettingsController::class, 'updateSettings'])->name('offers.settings');
+            Route::post('/offers/coupons', [\App\Http\Controllers\Admin\OfferSettingsController::class, 'storeCoupon'])->name('offers.coupons.store');
+            Route::put('/offers/coupons/{coupon}', [\App\Http\Controllers\Admin\OfferSettingsController::class, 'updateCoupon'])->name('offers.coupons.update');
+            Route::delete('/offers/coupons/{coupon}', [\App\Http\Controllers\Admin\OfferSettingsController::class, 'destroyCoupon'])->name('offers.coupons.destroy');
+
+            Route::get('/landing-pages', [\App\Http\Controllers\Admin\LandingPageController::class, 'index'])->name('landing-pages');
+            Route::get('/landing-pages/create', [\App\Http\Controllers\Admin\LandingPageController::class, 'create'])->name('landing-pages.create');
+            Route::post('/landing-pages', [\App\Http\Controllers\Admin\LandingPageController::class, 'store'])->name('landing-pages.store');
+            Route::get('/landing-pages/{landingPage}/edit', [\App\Http\Controllers\Admin\LandingPageController::class, 'edit'])->name('landing-pages.edit');
+            Route::put('/landing-pages/{landingPage}', [\App\Http\Controllers\Admin\LandingPageController::class, 'update'])->name('landing-pages.update');
+            Route::delete('/landing-pages/{landingPage}', [\App\Http\Controllers\Admin\LandingPageController::class, 'destroy'])->name('landing-pages.destroy');
+
             Route::get('/marketing', [MarketingSettingsController::class, 'edit'])->name('marketing');
             Route::post('/marketing', [MarketingSettingsController::class, 'update'])->name('marketing.update');
         });

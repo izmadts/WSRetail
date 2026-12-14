@@ -8,6 +8,8 @@ use App\Http\Controllers\Api\Customer\OrderController;
 use App\Http\Controllers\Api\Customer\RedirectController;
 use App\Http\Controllers\Api\Customer\PaymentMethodController;
 use App\Http\Controllers\Api\Customer\AppearanceController;
+use App\Http\Controllers\Api\Customer\ReviewController;
+use App\Http\Controllers\Api\Customer\LandingPageController;
 
 // ============================================================
 // CUSTOMER / STOREFRONT API - /api/v1/customer/*
@@ -50,6 +52,21 @@ Route::prefix('customer')->name('api.customer.')->group(function () {
         ->middleware('throttle:120,1')
         ->name('products.public');
 
+    // ---- Public sales features (Settings > Ecommerce > Reviews / Offers /
+    // Landing Pages). The quote prices a cart without saving anything, so
+    // a guest sees coupon/prepaid/shipping totals before connecting. ----
+    Route::get('/public/products/{product}/reviews', [ReviewController::class, 'index'])
+        ->middleware('throttle:120,1')->whereNumber('product')
+        ->name('reviews.public');
+
+    Route::get('/public/landing-pages/{slug}', [LandingPageController::class, 'show'])
+        ->middleware('throttle:120,1')
+        ->name('landing-pages.show');
+
+    Route::post('/public/checkout/quote', [OrderController::class, 'quote'])
+        ->middleware('throttle:60,1')
+        ->name('checkout.quote');
+
     // ---- Authenticated as one specific customer + must be active ----
     Route::middleware(['auth:sanctum', 'customer.active'])->group(function () {
 
@@ -65,6 +82,10 @@ Route::prefix('customer')->name('api.customer.')->group(function () {
         Route::post('/orders', [OrderController::class, 'store'])->name('orders.store');
         Route::get('/orders/{id}', [OrderController::class, 'show'])->name('orders.show');
         Route::post('/orders/{id}/cancel', [OrderController::class, 'cancel'])->name('orders.cancel');
+
+        Route::post('/products/{product}/reviews', [ReviewController::class, 'store'])
+            ->middleware('throttle:10,1')->whereNumber('product')
+            ->name('reviews.store');
 
     });
 });

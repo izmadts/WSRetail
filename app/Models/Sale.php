@@ -12,7 +12,7 @@ class Sale extends Model
 
     protected $fillable = [
         'invoice_no', 'customer_id', 'location_id', 'source', 'external_order_id', 'sale_date', 'due_date',
-        'payment_term', 'payment_method', 'status', 'sub_total', 'discount', 'discount_type', 'coupon_code',
+        'payment_term', 'payment_method', 'status', 'sub_total', 'discount', 'discount_type', 'coupon_code', 'discount_details',
         'tax', 'shipping_cost', 'total_amount',
         'paid_amount', 'due_amount', 'refunded_amount', 'notes',
         'billing_address', 'shipping_address', 'created_by',
@@ -24,6 +24,7 @@ class Sale extends Model
         'due_date' => 'date',
         'sub_total' => 'decimal:2',
         'discount' => 'decimal:2',
+        'discount_details' => 'array',
         'tax' => 'decimal:2',
         'shipping_cost' => 'decimal:2',
         'total_amount' => 'decimal:2',
@@ -179,5 +180,15 @@ class Sale extends Model
     public function location()
     {
         return $this->belongsTo(Location::class);
+    }
+
+    /** e.g. "coupon HERB10, prepaid 5%" - where a storefront discount came from. */
+    public function discountSourceLabel(): string
+    {
+        return collect($this->discount_details ?? [])->map(fn ($d) => match ($d['type'] ?? null) {
+            'coupon' => 'coupon ' . ($d['code'] ?? ''),
+            'prepaid' => 'prepaid ' . ($d['percent'] ?? '') . '%',
+            default => null,
+        })->filter()->implode(', ');
     }
 }

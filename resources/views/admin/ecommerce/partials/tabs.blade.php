@@ -12,6 +12,18 @@
             class="px-4 py-2.5 text-sm font-medium border-b-2 transition-colors duration-150 {{ request()->routeIs('admin.settings.ecommerce.orders*') ? 'border-purple-600 text-purple-600' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
             <i class="fas fa-clipboard-check mr-1"></i> Orders
         </a>
+        <a href="{{ route('admin.settings.ecommerce.offers') }}"
+            class="px-4 py-2.5 text-sm font-medium border-b-2 transition-colors duration-150 {{ request()->routeIs('admin.settings.ecommerce.offers*') ? 'border-purple-600 text-purple-600' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
+            <i class="fas fa-tags mr-1"></i> Offers
+        </a>
+        <a href="{{ route('admin.settings.ecommerce.reviews') }}"
+            class="px-4 py-2.5 text-sm font-medium border-b-2 transition-colors duration-150 {{ request()->routeIs('admin.settings.ecommerce.reviews*') ? 'border-purple-600 text-purple-600' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
+            <i class="fas fa-star mr-1"></i> Reviews
+        </a>
+        <a href="{{ route('admin.settings.ecommerce.landing-pages') }}"
+            class="px-4 py-2.5 text-sm font-medium border-b-2 transition-colors duration-150 {{ request()->routeIs('admin.settings.ecommerce.landing-pages*') ? 'border-purple-600 text-purple-600' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
+            <i class="fas fa-bullseye mr-1"></i> Landing Pages
+        </a>
         <a href="{{ route('admin.settings.ecommerce.shipping') }}"
             class="px-4 py-2.5 text-sm font-medium border-b-2 transition-colors duration-150 {{ request()->routeIs('admin.settings.ecommerce.shipping*') ? 'border-purple-600 text-purple-600' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
             <i class="fas fa-truck mr-1"></i> Shipping
