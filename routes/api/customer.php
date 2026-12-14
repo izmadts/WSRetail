@@ -63,6 +63,12 @@ Route::prefix('customer')->name('api.customer.')->group(function () {
         ->middleware('throttle:120,1')
         ->name('landing-pages.show');
 
+    // Same list as the authenticated /payment-methods: names/descriptions
+    // only, so a first-time shopper can pick a prepaid option at checkout.
+    Route::get('/public/payment-methods', [PaymentMethodController::class, 'index'])
+        ->middleware('throttle:120,1')
+        ->name('payment-methods.public');
+
     Route::post('/public/checkout/quote', [OrderController::class, 'quote'])
         ->middleware('throttle:60,1')
         ->name('checkout.quote');

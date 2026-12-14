@@ -124,6 +124,7 @@ class SalesBoostTest extends TestCase
         $this->assertEquals(200, $quote['shipping']);
         $this->assertEquals(2812, $quote['total']);
         $this->assertNull($quote['coupon_error']);
+        $this->getJson('/api/v1/customer/public/payment-methods')->assertOk()->assertJsonPath('data.0.name', 'Bank Transfer');
 
         $bad = $this->postJson('/api/v1/customer/public/checkout/quote', [
             'items' => [['product_id' => $product->id, 'quantity' => 1]], 'coupon_code' => 'NOPE',
