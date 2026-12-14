@@ -64,7 +64,7 @@ class ProductStorePage
     /** Valid pack offers, smallest first; each cheaper per unit than buying singly. */
     public static function packs(Product $product): array
     {
-        if ($product->has_variants || empty($product->pack_offers)) {
+        if ($product->has_variants || empty($product->pack_offers) || !Modules::enabled('offers')) {
             return [];
         }
         $unit = (float) $product->sale_price;

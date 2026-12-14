@@ -24,7 +24,8 @@ class MetaConversionsService
 {
     public function isConfigured(): bool
     {
-        return filled($this->pixelId()) && filled($this->accessToken());
+        return \App\Support\Modules::enabled('marketing')
+            && filled($this->pixelId()) && filled($this->accessToken());
     }
 
     /**

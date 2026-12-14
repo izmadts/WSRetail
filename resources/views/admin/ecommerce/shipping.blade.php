@@ -57,6 +57,12 @@
 </form>
 
 {{-- Courier companies: Leopards (booking + tracking from each order's page) --}}
+@if (!\App\Support\Modules::enabled('courier'))
+    <div class="bg-white rounded-xl shadow-card p-5 mt-6 max-w-2xl text-sm text-gray-600">
+        <i class="fas fa-lock text-gray-400 mr-1"></i>
+        <span class="font-medium text-gray-900">Courier integration</span> (Leopards booking, slips and tracking) is not included in your WSRetail license. Contact your provider to add it.
+    </div>
+@else
     @php($leo = $leopards->isConnected() ? ($leopards->credentials ?? []) : [])
     <div class="bg-white rounded-xl shadow-card overflow-hidden mt-6 max-w-2xl" id="leopards" x-data="{ edit: {{ $leopards->isConnected() ? 'false' : 'true' }} }">
         <div class="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
@@ -141,5 +147,6 @@
             </form>
         </div>
     </div>
+@endif
 
 @endsection

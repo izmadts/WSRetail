@@ -13,9 +13,11 @@ class License extends Model
         'license_key', 'activation_token', 'fingerprint', 'domain',
         'remote_status', 'last_error', 'expires_at', 'activated_at',
         'last_validated_at', 'last_check_attempt_at',
+        'modules', 'plan',
     ];
 
     protected $casts = [
+        'modules' => 'array',
         'expires_at' => 'datetime',
         'activated_at' => 'datetime',
         'last_validated_at' => 'datetime',
@@ -30,7 +32,11 @@ class License extends Model
      */
     public static function current(): self
     {
-        return static::firstOrCreate(['id' => 1], [
+        // forceCreate so the row really gets id 1: with firstOrCreate the
+        // non-fillable id was dropped, and on a table whose auto-increment
+        // isn't at 1 every call added another empty row.
+        return static::find(1) ?? static::forceCreate([
+            'id' => 1,
             'fingerprint' => (string) Str::uuid(),
         ]);
     }

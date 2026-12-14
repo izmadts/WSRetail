@@ -326,8 +326,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,manager,
         // /pos above, or "ecommerce" would be swallowed as a {sale} id.
         Route::get('/ecommerce', [SaleController::class, 'ecommerceOrders'])->name('ecommerce');
         // Online Order Desk - confirm / follow up / reminders (OrderDeskController).
-        Route::get('/order-desk', [OrderDeskController::class, 'index'])->name('order-desk');
-        Route::post('/order-desk/reminders/{reminder}', [OrderDeskController::class, 'reminder'])->middleware('permission:sales,edit')->name('order-desk.reminder');
+        Route::get('/order-desk', [OrderDeskController::class, 'index'])->middleware('licensed.module:order_desk')->name('order-desk');
+        Route::post('/order-desk/reminders/{reminder}', [OrderDeskController::class, 'reminder'])->middleware('permission:sales,edit')->middleware('licensed.module:order_desk')->name('order-desk.reminder');
         Route::post('/', [SaleController::class, 'store'])->middleware('permission:sales,create')->name('store');
         Route::get('/{sale}', [SaleController::class, 'show'])->name('show');
         Route::get('/{sale}/receipt', [SaleController::class, 'receipt'])->name('receipt');
@@ -340,12 +340,12 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,manager,
         // real, ledger-posted sale.
         Route::post('/{sale}/confirm', [SaleController::class, 'confirm'])->middleware('permission:sales,edit')->name('confirm');
         Route::post('/{sale}/reject', [SaleController::class, 'reject'])->middleware('permission:sales,edit')->name('reject');
-        Route::post('/{sale}/contact', [OrderDeskController::class, 'contact'])->middleware('permission:sales,edit')->name('contact');
-        Route::post('/{sale}/mark-fake', [OrderDeskController::class, 'markFake'])->middleware('permission:sales,edit')->name('mark-fake');
+        Route::post('/{sale}/contact', [OrderDeskController::class, 'contact'])->middleware('permission:sales,edit')->middleware('licensed.module:order_desk')->name('contact');
+        Route::post('/{sale}/mark-fake', [OrderDeskController::class, 'markFake'])->middleware('permission:sales,edit')->middleware('licensed.module:order_desk')->name('mark-fake');
         // Courier booking (Leopards) - see ShipmentController.
-        Route::post('/{sale}/shipments', [ShipmentController::class, 'store'])->middleware('permission:sales,edit')->name('shipments.store');
-        Route::post('/shipments/{shipment}/track', [ShipmentController::class, 'track'])->middleware('permission:sales,edit')->name('shipments.track');
-        Route::post('/shipments/{shipment}/void', [ShipmentController::class, 'void'])->middleware('permission:sales,edit')->name('shipments.void');
+        Route::post('/{sale}/shipments', [ShipmentController::class, 'store'])->middleware('permission:sales,edit')->middleware('licensed.module:courier')->name('shipments.store');
+        Route::post('/shipments/{shipment}/track', [ShipmentController::class, 'track'])->middleware('permission:sales,edit')->middleware('licensed.module:courier')->name('shipments.track');
+        Route::post('/shipments/{shipment}/void', [ShipmentController::class, 'void'])->middleware('permission:sales,edit')->middleware('licensed.module:courier')->name('shipments.void');
     });
 
     // ==========================================
@@ -611,41 +611,41 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,manager,
             Route::put('/payment/{paymentMethod}', [EcommerceSettingsController::class, 'updatePaymentMethod'])->name('payment.update');
             Route::delete('/payment/{paymentMethod}', [EcommerceSettingsController::class, 'destroyPaymentMethod'])->name('payment.destroy');
 
-            Route::get('/orders', [OrderSettingsController::class, 'edit'])->name('orders');
-            Route::post('/orders', [OrderSettingsController::class, 'update'])->name('orders.update');
-            Route::post('/orders/blocked', [OrderSettingsController::class, 'block'])->name('orders.block');
-            Route::delete('/orders/blocked/{blockedPhone}', [OrderSettingsController::class, 'unblock'])->name('orders.unblock');
+            Route::get('/orders', [OrderSettingsController::class, 'edit'])->middleware('licensed.module:order_desk')->name('orders');
+            Route::post('/orders', [OrderSettingsController::class, 'update'])->middleware('licensed.module:order_desk')->name('orders.update');
+            Route::post('/orders/blocked', [OrderSettingsController::class, 'block'])->middleware('licensed.module:order_desk')->name('orders.block');
+            Route::delete('/orders/blocked/{blockedPhone}', [OrderSettingsController::class, 'unblock'])->middleware('licensed.module:order_desk')->name('orders.unblock');
 
             Route::get('/shipping', [EcommerceSettingsController::class, 'shipping'])->name('shipping');
             Route::post('/shipping', [EcommerceSettingsController::class, 'updateShipping'])->name('shipping.update');
-            Route::post('/shipping/leopards/connect', [ShipmentController::class, 'connectLeopards'])->name('shipping.leopards.connect');
-            Route::post('/shipping/leopards/disconnect', [ShipmentController::class, 'disconnectLeopards'])->name('shipping.leopards.disconnect');
+            Route::post('/shipping/leopards/connect', [ShipmentController::class, 'connectLeopards'])->middleware('licensed.module:courier')->name('shipping.leopards.connect');
+            Route::post('/shipping/leopards/disconnect', [ShipmentController::class, 'disconnectLeopards'])->middleware('licensed.module:courier')->name('shipping.leopards.disconnect');
 
             Route::get('/appearance', [AppearanceSettingsController::class, 'edit'])->name('appearance');
             Route::post('/appearance', [AppearanceSettingsController::class, 'update'])->name('appearance.update');
 
             // Sales features: reviews, coupons/prepaid/upsell, ad landing pages.
-            Route::get('/reviews', [\App\Http\Controllers\Admin\ReviewSettingsController::class, 'index'])->name('reviews');
-            Route::post('/reviews/settings', [\App\Http\Controllers\Admin\ReviewSettingsController::class, 'updateSettings'])->name('reviews.settings');
-            Route::post('/reviews', [\App\Http\Controllers\Admin\ReviewSettingsController::class, 'store'])->name('reviews.store');
-            Route::put('/reviews/{review}', [\App\Http\Controllers\Admin\ReviewSettingsController::class, 'update'])->name('reviews.update');
-            Route::delete('/reviews/{review}', [\App\Http\Controllers\Admin\ReviewSettingsController::class, 'destroy'])->name('reviews.destroy');
+            Route::get('/reviews', [\App\Http\Controllers\Admin\ReviewSettingsController::class, 'index'])->middleware('licensed.module:reviews')->name('reviews');
+            Route::post('/reviews/settings', [\App\Http\Controllers\Admin\ReviewSettingsController::class, 'updateSettings'])->middleware('licensed.module:reviews')->name('reviews.settings');
+            Route::post('/reviews', [\App\Http\Controllers\Admin\ReviewSettingsController::class, 'store'])->middleware('licensed.module:reviews')->name('reviews.store');
+            Route::put('/reviews/{review}', [\App\Http\Controllers\Admin\ReviewSettingsController::class, 'update'])->middleware('licensed.module:reviews')->name('reviews.update');
+            Route::delete('/reviews/{review}', [\App\Http\Controllers\Admin\ReviewSettingsController::class, 'destroy'])->middleware('licensed.module:reviews')->name('reviews.destroy');
 
-            Route::get('/offers', [\App\Http\Controllers\Admin\OfferSettingsController::class, 'index'])->name('offers');
-            Route::post('/offers/settings', [\App\Http\Controllers\Admin\OfferSettingsController::class, 'updateSettings'])->name('offers.settings');
-            Route::post('/offers/coupons', [\App\Http\Controllers\Admin\OfferSettingsController::class, 'storeCoupon'])->name('offers.coupons.store');
-            Route::put('/offers/coupons/{coupon}', [\App\Http\Controllers\Admin\OfferSettingsController::class, 'updateCoupon'])->name('offers.coupons.update');
-            Route::delete('/offers/coupons/{coupon}', [\App\Http\Controllers\Admin\OfferSettingsController::class, 'destroyCoupon'])->name('offers.coupons.destroy');
+            Route::get('/offers', [\App\Http\Controllers\Admin\OfferSettingsController::class, 'index'])->middleware('licensed.module:offers')->name('offers');
+            Route::post('/offers/settings', [\App\Http\Controllers\Admin\OfferSettingsController::class, 'updateSettings'])->middleware('licensed.module:offers')->name('offers.settings');
+            Route::post('/offers/coupons', [\App\Http\Controllers\Admin\OfferSettingsController::class, 'storeCoupon'])->middleware('licensed.module:offers')->name('offers.coupons.store');
+            Route::put('/offers/coupons/{coupon}', [\App\Http\Controllers\Admin\OfferSettingsController::class, 'updateCoupon'])->middleware('licensed.module:offers')->name('offers.coupons.update');
+            Route::delete('/offers/coupons/{coupon}', [\App\Http\Controllers\Admin\OfferSettingsController::class, 'destroyCoupon'])->middleware('licensed.module:offers')->name('offers.coupons.destroy');
 
-            Route::get('/landing-pages', [\App\Http\Controllers\Admin\LandingPageController::class, 'index'])->name('landing-pages');
-            Route::get('/landing-pages/create', [\App\Http\Controllers\Admin\LandingPageController::class, 'create'])->name('landing-pages.create');
-            Route::post('/landing-pages', [\App\Http\Controllers\Admin\LandingPageController::class, 'store'])->name('landing-pages.store');
-            Route::get('/landing-pages/{landingPage}/edit', [\App\Http\Controllers\Admin\LandingPageController::class, 'edit'])->name('landing-pages.edit');
-            Route::put('/landing-pages/{landingPage}', [\App\Http\Controllers\Admin\LandingPageController::class, 'update'])->name('landing-pages.update');
-            Route::delete('/landing-pages/{landingPage}', [\App\Http\Controllers\Admin\LandingPageController::class, 'destroy'])->name('landing-pages.destroy');
+            Route::get('/landing-pages', [\App\Http\Controllers\Admin\LandingPageController::class, 'index'])->middleware('licensed.module:landing_pages')->name('landing-pages');
+            Route::get('/landing-pages/create', [\App\Http\Controllers\Admin\LandingPageController::class, 'create'])->middleware('licensed.module:landing_pages')->name('landing-pages.create');
+            Route::post('/landing-pages', [\App\Http\Controllers\Admin\LandingPageController::class, 'store'])->middleware('licensed.module:landing_pages')->name('landing-pages.store');
+            Route::get('/landing-pages/{landingPage}/edit', [\App\Http\Controllers\Admin\LandingPageController::class, 'edit'])->middleware('licensed.module:landing_pages')->name('landing-pages.edit');
+            Route::put('/landing-pages/{landingPage}', [\App\Http\Controllers\Admin\LandingPageController::class, 'update'])->middleware('licensed.module:landing_pages')->name('landing-pages.update');
+            Route::delete('/landing-pages/{landingPage}', [\App\Http\Controllers\Admin\LandingPageController::class, 'destroy'])->middleware('licensed.module:landing_pages')->name('landing-pages.destroy');
 
-            Route::get('/marketing', [MarketingSettingsController::class, 'edit'])->name('marketing');
-            Route::post('/marketing', [MarketingSettingsController::class, 'update'])->name('marketing.update');
+            Route::get('/marketing', [MarketingSettingsController::class, 'edit'])->middleware('licensed.module:marketing')->name('marketing');
+            Route::post('/marketing', [MarketingSettingsController::class, 'update'])->middleware('licensed.module:marketing')->name('marketing.update');
         });
     });
 

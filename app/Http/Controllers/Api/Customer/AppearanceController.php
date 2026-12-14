@@ -40,7 +40,9 @@ class AppearanceController extends ApiController
             // Settings > Ecommerce > Marketing. Public IDs only - the Meta
             // Conversions API token is never sent (see MetaConversionsService).
             // Blank = that tag/button is off on the storefront.
-            'marketing' => [
+            // Blank when the Marketing module isn't licensed: no tags, no
+            // WhatsApp button on the storefront.
+            'marketing' => \App\Support\Modules::enabled('marketing') ? [
                 'meta_pixel_id' => Setting::get('marketing_meta_pixel_id', ''),
                 'ga4_measurement_id' => Setting::get('marketing_ga4_measurement_id', ''),
                 'google_ads_id' => Setting::get('marketing_google_ads_id', ''),
@@ -50,6 +52,11 @@ class AppearanceController extends ApiController
                 'whatsapp_message' => Setting::get('marketing_whatsapp_message', ''),
                 'whatsapp_order_enabled' => Setting::get('marketing_whatsapp_order_enabled', '0') === '1',
                 // ISO code sent with ad/analytics purchase values.
+                'currency' => Setting::get('currency_code', 'PKR'),
+            ] : [
+                'meta_pixel_id' => '', 'ga4_measurement_id' => '', 'google_ads_id' => '',
+                'google_ads_purchase_label' => '', 'tiktok_pixel_id' => '',
+                'whatsapp_number' => '', 'whatsapp_message' => '', 'whatsapp_order_enabled' => false,
                 'currency' => Setting::get('currency_code', 'PKR'),
             ],
             // Storefront behaviour toggles (Settings > Ecommerce > Store).

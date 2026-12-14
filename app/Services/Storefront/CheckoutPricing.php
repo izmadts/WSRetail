@@ -112,7 +112,7 @@ class CheckoutPricing
 
         $code = Coupon::normalizeCode($couponCode);
         if ($code !== '') {
-            $coupon = Coupon::findByCode($code);
+            $coupon = \App\Support\Modules::enabled('offers') ? Coupon::findByCode($code) : null;
             $couponError = $coupon ? $coupon->problemWith($subTotal, $phone) : 'This coupon code is not valid.';
             if ($couponError) {
                 $coupon = null;

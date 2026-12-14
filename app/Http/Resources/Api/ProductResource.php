@@ -36,7 +36,7 @@ class ProductResource extends JsonResource
             'pack_offers' => \App\Support\ProductStorePage::packs($this->resource),
             // Approved reviews, when the listing loaded the aggregates.
             'rating' => $this->when(
-                array_key_exists('reviews_count', $this->resource->getAttributes()),
+                array_key_exists('reviews_count', $this->resource->getAttributes()) && \App\Support\Modules::enabled('reviews'),
                 fn () => [
                     'average' => $this->reviews_avg_rating !== null ? round((float) $this->reviews_avg_rating, 1) : null,
                     'count' => (int) $this->reviews_count,
@@ -51,7 +51,7 @@ class ProductResource extends JsonResource
             'sale_price' => (float) ($this->has_variants ? ($variants->min('sale_price') ?? 0) : $this->sale_price),
             // Optional "was" price for a struck-through discount display;
             // only for a plain product and only when above sale_price.
-            'compare_at_price' => (!$this->has_variants && $this->compare_at_price !== null && (float) $this->compare_at_price > (float) $this->sale_price)
+            'compare_at_price' => (\App\Support\Modules::enabled('offers') && !$this->has_variants && $this->compare_at_price !== null && (float) $this->compare_at_price > (float) $this->sale_price)
                 ? (float) $this->compare_at_price
                 : null,
             'current_stock' => $stock,

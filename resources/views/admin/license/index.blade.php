@@ -76,6 +76,20 @@
                     <p>{{ $license->activated_at?->format('Y-m-d') ?? '-' }}</p>
                 </div>
             </div>
+            <div class="border-t border-gray-100 pt-3">
+                <p class="text-xs text-gray-400 uppercase mb-2">
+                    Modules{{ $license->plan ? ' - ' . $license->plan . ' plan' : '' }}
+                </p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-sm">
+                    @foreach (\App\Support\Modules::CATALOG as $key => $module)
+                        @php($on = \App\Support\Modules::enabled($key))
+                        <div class="flex items-center gap-2 {{ $on ? 'text-gray-800' : 'text-gray-400' }}">
+                            <i class="fas {{ $on ? 'fa-check-circle text-green-600' : 'fa-lock' }} w-4"></i>
+                            {{ $module['label'] }}
+                        </div>
+                    @endforeach
+                </div>
+            </div>
             @if ($license->last_error)
                 <p class="text-xs text-red-600">Last check error: {{ $license->last_error }}</p>
             @endif

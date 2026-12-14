@@ -59,7 +59,7 @@ class OrderDeskSettings
 
     public static function reorderEnabled(): bool
     {
-        return self::get('orders_reorder_enabled') === '1';
+        return \App\Support\Modules::enabled('order_desk') && self::get('orders_reorder_enabled') === '1';
     }
 
     public static function storeName(): string

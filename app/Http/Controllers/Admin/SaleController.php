@@ -248,7 +248,7 @@ class SaleController extends Controller
 
         // Online Order Desk panel (online-store orders only).
         $desk = null;
-        if ($sale->source === 'customer_app') {
+        if ($sale->source === 'customer_app' && \App\Support\Modules::enabled('order_desk')) {
             $desk = [
                 'risk' => app(\App\Services\OrderRiskService::class)->forSale($sale),
                 'whatsapp' => \App\Support\Phone::whatsappLink($sale->contact_phone, \App\Support\OrderDeskSettings::confirmMessage($sale)),

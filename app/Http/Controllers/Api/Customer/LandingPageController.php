@@ -12,7 +12,9 @@ class LandingPageController extends ApiController
 {
     public function show(string $slug)
     {
-        $page = LandingPage::where('slug', $slug)->where('is_active', true)->first();
+        $page = \App\Support\Modules::enabled('landing_pages')
+            ? LandingPage::where('slug', $slug)->where('is_active', true)->first()
+            : null;
         if (!$page) {
             return $this->error('Page not found.', 404);
         }

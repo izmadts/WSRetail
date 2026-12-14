@@ -31,6 +31,12 @@ class LeopardsClient
     /** The client for this install's connected account, or null. */
     public static function connected(): ?self
     {
+        // Not in this install's license: behaves as not connected, so the
+        // order page, booking and the tracking command all stand down.
+        if (!\App\Support\Modules::enabled('courier')) {
+            return null;
+        }
+
         $integration = Integration::where('platform', self::PLATFORM)->first();
 
         if (!$integration || !$integration->isConnected() || empty($integration->credentials['api_key'])) {

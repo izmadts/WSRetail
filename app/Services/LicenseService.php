@@ -61,7 +61,7 @@ class LicenseService
             'last_validated_at' => now(),
             'last_check_attempt_at' => now(),
             'last_error' => null,
-        ]);
+        ] + $this->moduleFields($data));
 
         return $response;
     }
@@ -88,6 +88,7 @@ class LicenseService
             $update['expires_at'] = $data['expires_at'] ?? null;
             $update['last_validated_at'] = now();
             $update['last_error'] = null;
+            $update += $this->moduleFields($data);
         } else {
             // A definite "no" from the server (suspended/revoked/expired)
             // locks immediately; a network failure just leaves
@@ -127,6 +128,27 @@ class LicenseService
         ]);
 
         return ['ok' => true, 'message' => 'Deactivated.'];
+    }
+
+    /**
+     * The paid modules from a successful activate/validate response (see
+     * App\Support\Modules). A server too old to send the list leaves
+     * null = all modules. Skipped until the column exists, so pulling this
+     * code before running migrate can't break check-ins.
+     */
+    private function moduleFields(array $data): array
+    {
+        if (!\Illuminate\Support\Facades\Schema::hasColumn('license', 'modules')) {
+            return [];
+        }
+        \App\Support\Modules::flush();
+
+        $modules = $data['modules'] ?? null;
+
+        return [
+            'modules' => is_array($modules) ? array_values(array_filter($modules, 'is_string')) : null,
+            'plan' => isset($data['plan']) && is_string($data['plan']) ? mb_substr($data['plan'], 0, 100) : null,
+        ];
     }
 
     /**

@@ -33,6 +33,14 @@ class SalesSettings
 
     public static function flag(string $key): bool
     {
+        // A module the license doesn't include reads as switched off.
+        if (str_starts_with($key, 'reviews_') && !Modules::enabled('reviews')) {
+            return false;
+        }
+        if (str_starts_with($key, 'offers_') && !Modules::enabled('offers')) {
+            return false;
+        }
+
         return self::get($key) === '1';
     }
 
@@ -45,6 +53,10 @@ class SalesSettings
 
     public static function prepaidPercent(): float
     {
+        if (!Modules::enabled('offers')) {
+            return 0.0;
+        }
+
         return max(0, min(50, (float) self::get('offers_prepaid_percent')));
     }
 
@@ -115,7 +127,7 @@ class SalesSettings
         return [
             'reviews_enabled' => self::flag('reviews_enabled'),
             'reviews_buyers_only' => self::flag('reviews_buyers_only'),
-            'coupons_enabled' => \App\Models\Coupon::where('is_active', true)->exists(),
+            'coupons_enabled' => Modules::enabled('offers') && \App\Models\Coupon::where('is_active', true)->exists(),
             'prepaid_discount' => self::prepaidPercent() > 0 && self::prepaidMethodNames()
                 ? [
                     'percent' => self::prepaidPercent(),

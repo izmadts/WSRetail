@@ -164,7 +164,7 @@ class OrderController extends ApiController
         // the blocklist / per-day limit from Settings > Ecommerce > Orders.
         $contactPhone = \App\Support\Phone::normalize($validated['shipping_address']['phone'] ?? null)
             ?? \App\Support\Phone::normalize($customer->phone);
-        if ($contactPhone) {
+        if ($contactPhone && \App\Support\Modules::enabled('order_desk')) {
             $refusal = 'We could not place this order online. Please contact the store to order.';
             if (\App\Support\OrderDeskSettings::get('orders_blocked_action') === 'reject'
                 && \App\Models\BlockedPhone::where('phone', $contactPhone)->exists()) {

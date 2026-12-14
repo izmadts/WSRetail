@@ -12,6 +12,7 @@ use App\Http\Middleware\VerifyIntegrationKey;
 use App\Http\Middleware\EnsureNotInstalled;
 use App\Http\Middleware\PreventSearchIndexing;
 use App\Http\Middleware\EnsureLicensed;
+use App\Http\Middleware\EnsureModuleLicensed;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -37,6 +38,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'integration.key' => VerifyIntegrationKey::class,
             'not.installed' => EnsureNotInstalled::class,
             'license' => EnsureLicensed::class,
+            'licensed.module' => EnsureModuleLicensed::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
