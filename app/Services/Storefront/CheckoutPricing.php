@@ -23,6 +23,7 @@ class CheckoutPricing
     public function price(array $lines, ?string $couponCode = null, ?string $paymentMethod = null, ?string $phone = null): array
     {
         $items = [];
+        $upsellUsed = false;
         $subTotal = 0.0;
         $upsell = SalesSettings::upsellProduct();
         $allowBackorders = Setting::get('storefront_allow_backorders', '0') === '1';
@@ -53,8 +54,13 @@ class CheckoutPricing
             }
 
             $quantity = (float) $line['quantity'];
-            $isUpsell = !empty($line['upsell']) && $upsell && $upsell->id === $product->id;
+            // The offer is one unit at the special price per order: only the
+            // first line flagged as the upsell gets it, so repeating the line
+            // can't buy more units at the offer price (later ones are priced
+            // normally, like any other line).
+            $isUpsell = !$upsellUsed && !empty($line['upsell']) && $upsell && $upsell->id === $product->id;
             if ($isUpsell) {
+                $upsellUsed = true;
                 $quantity = 1.0; // the special price is for one unit
             }
 

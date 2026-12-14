@@ -186,6 +186,14 @@ class SalesBoostTest extends TestCase
         $this->assertEquals(1799, $sale->sub_total);
         $this->assertEquals(1, $sale->items->firstWhere('product_id', $soap->id)->quantity);
 
+        // Repeating the upsell line doesn't buy more units at the offer
+        // price: only the first gets 299, the second is priced normally.
+        $this->order([
+            ['product_id' => $soap->id, 'quantity' => 1, 'upsell' => true],
+            ['product_id' => $soap->id, 'quantity' => 1, 'upsell' => true],
+        ])->assertCreated();
+        $this->assertEquals(799, Sale::latest('id')->first()->sub_total);
+
         // Turned off: the flag is ignored and the normal price applies.
         Setting::set('offers_upsell_enabled', '0');
         $this->order([['product_id' => $soap->id, 'quantity' => 1, 'upsell' => true]])->assertCreated();
