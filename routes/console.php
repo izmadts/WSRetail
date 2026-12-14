@@ -17,3 +17,6 @@ Schedule::command('app:check-license')->daily();
 // Courier tracking (Leopards etc.) - only does work when a courier
 // integration is connected and there are undelivered shipments.
 Schedule::command('couriers:track')->hourly()->withoutOverlapping();
+
+// Repeat-order reminders for the Online Order Desk (Settings > Ecommerce > Orders).
+Schedule::command('orders:reorder-reminders')->hourly()->withoutOverlapping();

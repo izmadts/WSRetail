@@ -121,15 +121,8 @@ class MetaConversionsService
         if ($digits === '') {
             return null;
         }
-        if (str_starts_with($digits, '0092')) {
-            $digits = substr($digits, 2);
-        } elseif (str_starts_with($digits, '03') && strlen($digits) === 11) {
-            $digits = '92' . substr($digits, 1);
-        } elseif (str_starts_with($digits, '3') && strlen($digits) === 10) {
-            $digits = '92' . $digits;
-        }
 
-        return $digits;
+        return \App\Support\Phone::normalize($phone) ?? $digits;
     }
 
     private function eventId(Sale $sale, array $tracking): string

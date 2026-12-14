@@ -8,6 +8,10 @@
             class="px-4 py-2.5 text-sm font-medium border-b-2 transition-colors duration-150 {{ request()->routeIs('admin.settings.ecommerce.payment*') ? 'border-purple-600 text-purple-600' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
             <i class="fas fa-credit-card mr-1"></i> Payment
         </a>
+        <a href="{{ route('admin.settings.ecommerce.orders') }}"
+            class="px-4 py-2.5 text-sm font-medium border-b-2 transition-colors duration-150 {{ request()->routeIs('admin.settings.ecommerce.orders*') ? 'border-purple-600 text-purple-600' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
+            <i class="fas fa-clipboard-check mr-1"></i> Orders
+        </a>
         <a href="{{ route('admin.settings.ecommerce.shipping') }}"
             class="px-4 py-2.5 text-sm font-medium border-b-2 transition-colors duration-150 {{ request()->routeIs('admin.settings.ecommerce.shipping*') ? 'border-purple-600 text-purple-600' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
             <i class="fas fa-truck mr-1"></i> Shipping

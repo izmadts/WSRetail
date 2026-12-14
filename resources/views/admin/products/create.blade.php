@@ -97,6 +97,18 @@
                     @error('compare_at_price')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
                 </div>
 
+                <!-- Course length (repeat order reminders) -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">
+                        Course Length (days)
+                        <x-help-tooltip>Optional. How many days one unit lasts, e.g. 30 for a one-month course. Customers then show up on Sales &gt; Online Order Desk &gt; Repeat reminders a few days before they run out (Settings &gt; Ecommerce &gt; Orders).</x-help-tooltip>
+                    </label>
+                    <input type="number" step="1" name="course_days" value="{{ old('course_days', '') }}"
+                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 @error('course_days') border-red-500 @enderror"
+                        min="1" max="365" placeholder="Leave blank for no reminders">
+                    @error('course_days')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
+                </div>
+
                 <!-- Wholesale Price -->
                 <div x-show="!hasVariants">
                     <label class="block text-sm font-medium text-gray-700 mb-1">

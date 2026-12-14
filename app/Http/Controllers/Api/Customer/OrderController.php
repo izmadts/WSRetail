@@ -205,7 +205,25 @@ class OrderController extends ApiController
         $shippingCost = $this->calculateShipping($subTotal);
         $total = $subTotal + $shippingCost;
 
-        $sale = DB::transaction(function () use ($customer, $validated, $itemsData, $subTotal, $shippingCost, $total) {
+        // Online Order Desk: link the order to a normalised phone, and apply
+        // the blocklist / per-day limit from Settings > Ecommerce > Orders.
+        $contactPhone = \App\Support\Phone::normalize($validated['shipping_address']['phone'] ?? null)
+            ?? \App\Support\Phone::normalize($customer->phone);
+        if ($contactPhone) {
+            $refusal = 'We could not place this order online. Please contact the store to order.';
+            if (\App\Support\OrderDeskSettings::get('orders_blocked_action') === 'reject'
+                && \App\Models\BlockedPhone::where('phone', $contactPhone)->exists()) {
+                return $this->error($refusal, 422);
+            }
+            $max = \App\Support\OrderDeskSettings::maxPerDay();
+            if ($max > 0 && \App\Support\OrderDeskSettings::get('orders_limit_action') === 'reject'
+                && Sale::where('contact_phone', $contactPhone)->where('source', 'customer_app')
+                    ->where('created_at', '>', now()->subDay())->count() >= $max) {
+                return $this->error('You have reached the daily order limit. Please contact the store to place more orders.', 422);
+            }
+        }
+
+        $sale = DB::transaction(function () use ($customer, $validated, $itemsData, $subTotal, $shippingCost, $total, $contactPhone) {
             $sale = Sale::create([
                 'customer_id' => $customer->id,
                 'source' => 'customer_app',
@@ -233,6 +251,8 @@ class OrderController extends ApiController
                 'due_amount' => $total,
                 'notes' => $validated['notes'] ?? null,
                 'shipping_address' => $validated['shipping_address'] ?? null,
+                'contact_phone' => $contactPhone,
+                'confirmation_status' => 'new',
                 'created_by' => null,
             ]);
 

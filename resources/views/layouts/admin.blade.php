@@ -157,6 +157,7 @@
                             'links' => [
                                 ['route' => 'admin.customers.index', 'is' => 'admin.customers.*', 'icon' => 'fa-users', 'label' => 'Customers', 'module' => 'customers'],
                                 ['route' => 'admin.sales.index', 'is' => 'admin.sales.*', 'icon' => 'fa-shopping-bag', 'label' => 'Sales', 'module' => 'sales'],
+                                ['route' => 'admin.sales.order-desk', 'is' => 'admin.sales.order-desk', 'icon' => 'fa-headset', 'label' => 'Online Order Desk', 'module' => 'sales'],
                                 ['route' => 'admin.sales.ecommerce', 'is' => 'admin.sales.ecommerce', 'icon' => 'fa-store', 'label' => 'E-commerce Store Orders', 'module' => 'sales'],
                                 ['route' => 'admin.sales-returns.index', 'is' => 'admin.sales-returns.*', 'icon' => 'fa-undo-alt', 'label' => 'Sales Returns', 'module' => 'sales-returns'],
                             ],

@@ -15,7 +15,8 @@ class Sale extends Model
         'payment_term', 'payment_method', 'status', 'sub_total', 'discount', 'discount_type', 'coupon_code',
         'tax', 'shipping_cost', 'total_amount',
         'paid_amount', 'due_amount', 'refunded_amount', 'notes',
-        'billing_address', 'shipping_address', 'created_by'
+        'billing_address', 'shipping_address', 'created_by',
+        'contact_phone', 'confirmation_status', 'confirmation_attempts', 'follow_up_at'
     ];
 
     protected $casts = [
@@ -31,6 +32,7 @@ class Sale extends Model
         'refunded_amount' => 'decimal:2',
         'billing_address' => 'array',
         'shipping_address' => 'array',
+        'follow_up_at' => 'datetime',
     ];
 
     protected static function boot()
@@ -58,6 +60,17 @@ class Sale extends Model
         static::updating(function ($sale) {
             $sale->calculateTotals();
         });
+    }
+
+    public function contactLogs()
+    {
+        return $this->hasMany(OrderContactLog::class)->latest('id');
+    }
+
+    /** Online-store orders still waiting for a call/WhatsApp confirmation. */
+    public function scopeAwaitingConfirmation($query)
+    {
+        return $query->where('source', 'customer_app')->where('status', 'draft');
     }
 
     public function shipments()

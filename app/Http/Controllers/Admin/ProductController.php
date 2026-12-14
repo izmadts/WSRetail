@@ -39,6 +39,7 @@ class ProductController extends Controller
             // Display-only "was" price; must be above sale_price to mean
             // anything. Ignored for variant products (cleared below).
             'compare_at_price' => $request->boolean('has_variants') ? 'nullable' : 'nullable|numeric|gt:sale_price',
+            'course_days' => 'nullable|integer|min:1|max:365',
             'wholesale_price' => 'nullable|numeric|min:0',
             'current_stock' => 'nullable|numeric|min:0',
             'min_stock_level' => 'nullable|numeric|min:0',
@@ -182,6 +183,7 @@ class ProductController extends Controller
             // Display-only "was" price; must be above sale_price to mean
             // anything. Ignored for variant products (cleared below).
             'compare_at_price' => ($product->has_variants || $request->boolean('has_variants')) ? 'nullable' : 'nullable|numeric|gt:sale_price',
+            'course_days' => 'nullable|integer|min:1|max:365',
             'wholesale_price' => 'nullable|numeric|min:0',
             'min_stock_level' => 'nullable|numeric|min:0',
             'max_stock_level' => 'nullable|numeric|min:0',

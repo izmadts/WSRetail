@@ -13,6 +13,8 @@ use App\Http\Controllers\Admin\SupplierController;
 use App\Http\Controllers\Admin\CustomerController;
 use App\Http\Controllers\Admin\SaleController;
 use App\Http\Controllers\Admin\ShipmentController;
+use App\Http\Controllers\Admin\OrderDeskController;
+use App\Http\Controllers\Admin\OrderSettingsController;
 use App\Http\Controllers\Admin\InventoryController;
 use App\Http\Controllers\Admin\StockAdjustmentController;
 use App\Http\Controllers\Admin\ProfileController;
@@ -323,6 +325,9 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,manager,
         // Must stay before the /{sale} wildcard below, same as /create and
         // /pos above, or "ecommerce" would be swallowed as a {sale} id.
         Route::get('/ecommerce', [SaleController::class, 'ecommerceOrders'])->name('ecommerce');
+        // Online Order Desk - confirm / follow up / reminders (OrderDeskController).
+        Route::get('/order-desk', [OrderDeskController::class, 'index'])->name('order-desk');
+        Route::post('/order-desk/reminders/{reminder}', [OrderDeskController::class, 'reminder'])->middleware('permission:sales,edit')->name('order-desk.reminder');
         Route::post('/', [SaleController::class, 'store'])->middleware('permission:sales,create')->name('store');
         Route::get('/{sale}', [SaleController::class, 'show'])->name('show');
         Route::get('/{sale}/receipt', [SaleController::class, 'receipt'])->name('receipt');
@@ -335,6 +340,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,manager,
         // real, ledger-posted sale.
         Route::post('/{sale}/confirm', [SaleController::class, 'confirm'])->middleware('permission:sales,edit')->name('confirm');
         Route::post('/{sale}/reject', [SaleController::class, 'reject'])->middleware('permission:sales,edit')->name('reject');
+        Route::post('/{sale}/contact', [OrderDeskController::class, 'contact'])->middleware('permission:sales,edit')->name('contact');
+        Route::post('/{sale}/mark-fake', [OrderDeskController::class, 'markFake'])->middleware('permission:sales,edit')->name('mark-fake');
         // Courier booking (Leopards) - see ShipmentController.
         Route::post('/{sale}/shipments', [ShipmentController::class, 'store'])->middleware('permission:sales,edit')->name('shipments.store');
         Route::post('/shipments/{shipment}/track', [ShipmentController::class, 'track'])->middleware('permission:sales,edit')->name('shipments.track');
@@ -603,6 +610,11 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,manager,
             Route::post('/payment', [EcommerceSettingsController::class, 'storePaymentMethod'])->name('payment.store');
             Route::put('/payment/{paymentMethod}', [EcommerceSettingsController::class, 'updatePaymentMethod'])->name('payment.update');
             Route::delete('/payment/{paymentMethod}', [EcommerceSettingsController::class, 'destroyPaymentMethod'])->name('payment.destroy');
+
+            Route::get('/orders', [OrderSettingsController::class, 'edit'])->name('orders');
+            Route::post('/orders', [OrderSettingsController::class, 'update'])->name('orders.update');
+            Route::post('/orders/blocked', [OrderSettingsController::class, 'block'])->name('orders.block');
+            Route::delete('/orders/blocked/{blockedPhone}', [OrderSettingsController::class, 'unblock'])->name('orders.unblock');
 
             Route::get('/shipping', [EcommerceSettingsController::class, 'shipping'])->name('shipping');
             Route::post('/shipping', [EcommerceSettingsController::class, 'updateShipping'])->name('shipping.update');

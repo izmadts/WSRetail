@@ -31,7 +31,7 @@
                 <div><p class="text-sm text-gray-500">Status</p><span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium {{ $sale->status_color }}">{{ $sale->status_label }}</span></div>
                 <div><p class="text-sm text-gray-500">Source</p><p class="font-medium text-gray-900">
                     @if($sale->source === 'customer_app')
-                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800"><i class="fas fa-mobile-alt mr-1"></i> Customer App - Wholesale</span>
+                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800"><i class="fas fa-globe mr-1"></i> Online Store / Customer App</span>
                     @else
                         {{ ucfirst($sale->source ?? 'web') }}
                     @endif
@@ -71,6 +71,69 @@
             </div>
         </div>
         
+        @if($desk)
+        @php($dRisk = $desk['risk'])
+        <div class="bg-white rounded-xl shadow-card overflow-hidden" id="confirmation">
+            <div class="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
+                <h4 class="text-lg font-semibold text-gray-900"><i class="fas fa-headset text-purple-600 mr-2"></i> Order Confirmation</h4>
+                <a href="{{ route('admin.sales.order-desk') }}" class="text-xs text-purple-600 hover:underline">Order Desk</a>
+            </div>
+            <div class="p-6 space-y-3 text-sm">
+                <div class="flex flex-wrap gap-1">
+                    @php($lvl = ['high' => ['bg-red-100 text-red-800', 'High risk'], 'medium' => ['bg-amber-100 text-amber-800', 'Check'], 'trusted' => ['bg-green-100 text-green-800', 'Trusted'], 'new' => ['bg-gray-100 text-gray-600', 'New customer']][$dRisk['level']])
+                    <span class="px-2 py-0.5 rounded-full text-xs font-medium {{ $lvl[0] }}">{{ $lvl[1] }}</span>
+                    @foreach($dRisk['flags'] as $flag)<span class="px-2 py-0.5 rounded-full text-[11px] bg-red-50 text-red-700">{{ $flag }}</span>@endforeach
+                    @if($dRisk['delivered'])<span class="px-2 py-0.5 rounded-full text-[11px] bg-green-50 text-green-700">{{ $dRisk['delivered'] }} delivered</span>@endif
+                </div>
+                <div class="flex items-center justify-between">
+                    <span class="text-gray-500">Phone</span>
+                    @if($sale->contact_phone)<a href="tel:+{{ $sale->contact_phone }}" class="font-mono text-blue-600 hover:underline">+{{ $sale->contact_phone }}</a>@else<span class="text-red-600">none</span>@endif
+                </div>
+                <div class="flex items-center justify-between">
+                    <span class="text-gray-500">Status</span>
+                    <span class="font-medium">{{ \App\Models\OrderContactLog::OUTCOMES[$sale->confirmation_status] ?? ($sale->confirmation_status === 'new' || !$sale->confirmation_status ? 'Not contacted yet' : ucfirst($sale->confirmation_status)) }}</span>
+                </div>
+                @if($sale->follow_up_at && $sale->status === 'draft')
+                <div class="flex items-center justify-between"><span class="text-gray-500">Follow up</span><span class="{{ $sale->follow_up_at->isPast() ? 'text-red-600 font-medium' : '' }}">{{ $sale->follow_up_at->format('d-m-Y H:i') }}</span></div>
+                @endif
+                @if($desk['whatsapp'])
+                <a href="{{ $desk['whatsapp'] }}" target="_blank" rel="noopener" class="block text-center px-3 py-2 rounded-lg text-sm font-medium bg-[#25D366] text-white hover:brightness-95"><i class="fab fa-whatsapp mr-1"></i> WhatsApp confirmation message</a>
+                @endif
+
+                @if($sale->status === 'draft')
+                <div class="flex flex-wrap gap-2">
+                    <form method="POST" action="{{ route('admin.sales.contact', $sale) }}">@csrf<input type="hidden" name="outcome" value="no_answer"><button class="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500 text-white hover:bg-amber-600">No answer</button></form>
+                    <form method="POST" action="{{ route('admin.sales.contact', $sale) }}">@csrf<input type="hidden" name="outcome" value="whatsapp_sent"><button class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-gray-300 text-gray-700">WhatsApp sent</button></form>
+                    <form method="POST" action="{{ route('admin.sales.contact', $sale) }}">@csrf<input type="hidden" name="outcome" value="call_back"><button class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white border border-gray-300 text-gray-700">Call back tomorrow</button></form>
+                </div>
+                <form method="POST" action="{{ route('admin.sales.mark-fake', $sale) }}" class="flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3" onsubmit="return confirm('Mark {{ $sale->invoice_no }} as fake and cancel it?');">
+                    @csrf
+                    <label class="text-xs text-gray-700 inline-flex items-center gap-1"><input type="checkbox" name="block_phone" value="1" checked class="rounded border-gray-300"> Block number</label>
+                    <button class="px-3 py-1.5 rounded-lg text-xs font-medium bg-red-600 text-white hover:bg-red-700">Mark fake</button>
+                </form>
+                @endif
+
+                <form method="POST" action="{{ route('admin.sales.contact', $sale) }}" class="flex gap-2 border-t border-gray-100 pt-3">
+                    @csrf <input type="hidden" name="outcome" value="note">
+                    <input type="text" name="note" maxlength="500" required placeholder="Add a note…" class="flex-1 px-3 py-1.5 border border-gray-300 rounded-lg text-xs">
+                    <button class="px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-900 text-white">Add</button>
+                </form>
+
+                @if($sale->contactLogs->isNotEmpty())
+                <div class="border-t border-gray-100 pt-3 space-y-2">
+                    @foreach($sale->contactLogs as $log)
+                    <div class="text-xs">
+                        <span class="font-medium text-gray-800">{{ $log->label() }}</span>
+                        <span class="text-gray-400">· {{ $log->created_at->format('d-m H:i') }}{{ $log->user ? ' · ' . $log->user->name : '' }}</span>
+                        @if($log->note)<p class="text-gray-600">{{ $log->note }}</p>@endif
+                    </div>
+                    @endforeach
+                </div>
+                @endif
+            </div>
+        </div>
+        @endif
+
         @php($activeShipment = $sale->shipments->firstWhere('voided_at', null))
         @if($activeShipment || $courier || $sale->shipments->isNotEmpty())
         <div class="bg-white rounded-xl shadow-card overflow-hidden" id="courier">

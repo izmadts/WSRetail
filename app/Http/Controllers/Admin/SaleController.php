@@ -244,7 +244,16 @@ class SaleController extends Controller
      */
     public function show(Sale $sale)
     {
-        $sale->load('customer', 'location', 'items.product', 'payments', 'createdBy', 'shipments');
+        $sale->load('customer', 'location', 'items.product', 'payments', 'createdBy', 'shipments', 'contactLogs.user');
+
+        // Online Order Desk panel (online-store orders only).
+        $desk = null;
+        if ($sale->source === 'customer_app') {
+            $desk = [
+                'risk' => app(\App\Services\OrderRiskService::class)->forSale($sale),
+                'whatsapp' => \App\Support\Phone::whatsappLink($sale->contact_phone, \App\Support\OrderDeskSettings::confirmMessage($sale)),
+            ];
+        }
 
         // Courier booking panel data - only when Leopards is connected.
         $leopards = \App\Services\Couriers\LeopardsClient::connected();
@@ -264,7 +273,7 @@ class SaleController extends Controller
             ];
         }
 
-        return view('admin.sales.show', compact('sale', 'courier'));
+        return view('admin.sales.show', compact('sale', 'courier', 'desk'));
     }
 
     /**
@@ -517,6 +526,11 @@ class SaleController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
+        if ($sale->source === 'customer_app') {
+            $sale->forceFill(['confirmation_status' => 'confirmed', 'follow_up_at' => null])->saveQuietly();
+            \App\Models\OrderContactLog::record($sale, 'confirmed', request('note'));
+        }
+
         return back()->with('success', 'Order confirmed - stock and accounting updated.');
     }
 
@@ -531,6 +545,11 @@ class SaleController extends Controller
         }
 
         $sale->update(['status' => 'cancelled']);
+
+        if ($sale->source === 'customer_app') {
+            $sale->forceFill(['confirmation_status' => 'cancelled', 'follow_up_at' => null])->saveQuietly();
+            \App\Models\OrderContactLog::record($sale, 'cancelled', request('note'));
+        }
 
         return back()->with('success', 'Order rejected.');
     }
