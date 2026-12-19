@@ -733,7 +733,11 @@ class ReportController extends Controller
             ];
         }
 
-        foreach (SalesReturn::where('customer_id', $customer->id)->get() as $return) {
+        // Same sale statuses as the sales above (and Customer::balance).
+        $returns = SalesReturn::where('customer_id', $customer->id)
+            ->whereHas('sale', fn ($q) => $q->whereIn('status', $balanceStatuses))
+            ->get();
+        foreach ($returns as $return) {
             $rows[] = [
                 'date' => $return->return_date,
                 'particulars' => "Sales Return #{$return->return_no}",
@@ -741,6 +745,19 @@ class ReportController extends Controller
                 'debit' => 0,
                 'credit' => (float) $return->total_amount,
             ];
+
+            // A cash/bank refund handed the money back, so the customer's
+            // balance comes back up by the same amount - shown as its own
+            // line so the closing balance still matches Customer::balance.
+            if ($return->refund_method !== 'credit') {
+                $rows[] = [
+                    'date' => $return->return_date,
+                    'particulars' => 'Refund Paid (' . ucfirst(str_replace('_', ' ', $return->refund_method)) . ')',
+                    'reference' => $return->return_no,
+                    'debit' => (float) $return->total_amount,
+                    'credit' => 0,
+                ];
+            }
         }
 
         return $this->buildPeriodLedger($rows, (float) $customer->opening_balance, $fromDate, $toDate) + ['customer' => $customer];
@@ -803,7 +820,9 @@ class ReportController extends Controller
             ];
         }
 
-        foreach (PurchaseReturn::where('supplier_id', $supplier->id)->whereHas('purchase', fn ($q) => $q->where('payment_term', 'credit'))->get() as $return) {
+        // Credit returns only, matching Supplier::getTotalReturnedAttribute():
+        // a cash/bank refund from the supplier doesn't reduce the payable.
+        foreach (PurchaseReturn::where('supplier_id', $supplier->id)->where('refund_method', 'credit')->whereHas('purchase', fn ($q) => $q->where('payment_term', 'credit'))->get() as $return) {
             $rows[] = [
                 'date' => $return->return_date,
                 'particulars' => "Purchase Return #{$return->return_no}",

@@ -193,7 +193,6 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,manager,
         Route::put('/{purchase}', [PurchaseController::class, 'update'])->middleware('permission:purchases,edit')->name('update');
         Route::delete('/{purchase}', [PurchaseController::class, 'destroy'])->middleware('permission:purchases,delete')->name('destroy');
         Route::post('/{purchase}/add-payment', [PurchaseController::class, 'addPayment'])->middleware('permission:purchases,edit')->name('add-payment');
-        Route::get('/{purchase}/return', [PurchaseController::class, 'returnCreate'])->name('return-create');
     });
 
     // ==========================================

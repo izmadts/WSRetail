@@ -85,7 +85,38 @@ class Purchase extends Model
         // Same null-safety as Sale::calculateTotals() - refunded_amount
         // defaults to 0 in the database but may not be set on the
         // in-memory model yet the first time this runs pre-insert.
-        $this->due_amount = $this->total_amount - $this->paid_amount - ($this->refunded_amount ?? 0);
+        // Only CREDIT returns reduce what we still owe the supplier; a
+        // cash/bank refund from them doesn't (see creditReturnedAmount()).
+        $this->due_amount = $this->total_amount - $this->paid_amount - $this->creditReturnedAmount();
+    }
+
+    /**
+     * Total of this purchase's returns settled as 'credit' (they reduce what
+     * we owe - PurchaseReturn debits Payable for them). A cash/bank refund
+     * means the supplier paid money back, so what's due doesn't change.
+     */
+    public function creditReturnedAmount(?int $excludeReturnId = null): float
+    {
+        if (!$this->exists) {
+            return 0.0;
+        }
+
+        return (float) PurchaseReturn::where('purchase_id', $this->id)
+            ->where('refund_method', 'credit')
+            ->when($excludeReturnId, fn ($q) => $q->where('id', '!=', $excludeReturnId))
+            ->sum('total_amount');
+    }
+
+    /** The one place due_amount/status are derived after payments and returns. Doesn't save. */
+    public function refreshDueAndStatus(bool $alwaysSetStatus = false, ?int $excludeReturnId = null): void
+    {
+        $this->due_amount = round((float) $this->total_amount - (float) $this->paid_amount - $this->creditReturnedAmount($excludeReturnId), 2);
+
+        if ($alwaysSetStatus || in_array($this->status, ['received', 'partial', 'paid'])) {
+            $this->status = $this->due_amount <= 0.01
+                ? 'paid'
+                : ((float) $this->paid_amount > 0.01 ? 'partial' : 'received');
+        }
     }
 
     // =============================================

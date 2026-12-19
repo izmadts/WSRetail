@@ -60,6 +60,7 @@ class PurchaseService
             $this->updateStock($purchase);
             $this->createStockMovements($purchase);
             $this->postAccounting($purchase);
+            $this->syncProductCosts($purchase);
         });
     }
 
@@ -90,6 +91,7 @@ class PurchaseService
             $purchase->load('items');
 
             $this->reverseStock($purchase);
+            $this->restoreProductCosts($purchase);
             $this->deleteStockMovements($purchase);
             $this->deleteJournalEntries($purchase, 'purchase');
         });
@@ -134,8 +136,7 @@ class PurchaseService
             ]);
 
             $purchase->paid_amount = $purchase->paid_amount + $amount;
-            $purchase->due_amount = $purchase->total_amount - $purchase->paid_amount;
-            $purchase->status = $purchase->due_amount <= 0 ? 'paid' : 'partial';
+            $purchase->refreshDueAndStatus(true); // credit returns still reduce what is due
             $purchase->save();
 
             if ($postAccounting) {
@@ -198,6 +199,57 @@ class PurchaseService
     // =============================================
     // INTERNAL HELPERS
     // =============================================
+
+    /**
+     * "Last cost" costing (ported from WSERP): whenever a purchase is
+     * applied, each line's product (or variant) purchase_price becomes what
+     * was just paid. Before this, purchase_price stayed frozen at whatever
+     * it was when the product was created, and COGS, stock valuation and the
+     * "below cost" warning all kept using that stale value - so the
+     * Inventory account drifted away from the real stock value with every
+     * purchase made at a new price.
+     */
+    private function syncProductCosts(Purchase $purchase): void
+    {
+        foreach ($purchase->items as $item) {
+            $this->setCost($item->product_id, $item->product_variant_id, round((float) $item->unit_price, 2));
+        }
+    }
+
+    /**
+     * Undo for syncProductCosts() when a purchase is deleted, or reversed by
+     * an edit: fall back to the price of the most recent OTHER purchase of
+     * the same product/variant, read from its StockMovement. If there is no
+     * other purchase, the current price is left as it is.
+     */
+    private function restoreProductCosts(Purchase $purchase): void
+    {
+        foreach ($purchase->items as $item) {
+            $prior = StockMovement::where('product_id', $item->product_id)
+                ->where('product_variant_id', $item->product_variant_id)
+                ->where('reference_type', 'purchase')
+                ->where('reference_id', '!=', $purchase->id)
+                ->orderByDesc('created_at')
+                ->orderByDesc('id')
+                ->first();
+
+            if ($prior) {
+                $this->setCost($item->product_id, $item->product_variant_id, round((float) $prior->unit_price, 2));
+            }
+        }
+    }
+
+    private function setCost(int $productId, ?int $variantId, float $unitCost): void
+    {
+        $row = $variantId
+            ? \App\Models\ProductVariant::where('id', $variantId)->lockForUpdate()->first()
+            : Product::where('id', $productId)->lockForUpdate()->first();
+
+        if ($row && round((float) $row->purchase_price, 2) !== $unitCost) {
+            $row->purchase_price = $unitCost;
+            $row->save();
+        }
+    }
 
     /**
      * A variant line item's stock lives on the ProductVariant row, not the

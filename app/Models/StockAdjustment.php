@@ -11,6 +11,7 @@ class StockAdjustment extends Model
 
     protected $fillable = [
         'product_id',
+        'product_variant_id',
         'type',
         'quantity',
         'stock_before',
@@ -30,6 +31,19 @@ class StockAdjustment extends Model
     public function product()
     {
         return $this->belongsTo(Product::class);
+    }
+
+    public function variant()
+    {
+        return $this->belongsTo(ProductVariant::class, 'product_variant_id');
+    }
+
+    /** "Product - Variant" for display. */
+    public function getItemLabelAttribute(): string
+    {
+        $name = $this->product->name ?? '';
+
+        return $this->variant ? $name . ' - ' . $this->variant->label : $name;
     }
 
     public function createdBy()
@@ -75,7 +89,8 @@ class StockAdjustment extends Model
         }
 
         $product = $this->product;
-        $unitCost = floatval($product->purchase_price ?? 0);
+        // A variant line is valued at the variant's own cost, like a sale of it.
+        $unitCost = \App\Support\StockTarget::unitCost($this->product_id, $this->product_variant_id);
         $amount = round(floatval($this->quantity) * $unitCost, 2);
 
         if ($amount <= 0) {
@@ -89,15 +104,15 @@ class StockAdjustment extends Model
             return;
         }
 
-        $label = "Stock adjustment - {$product->name}" . ($this->reason ? " ({$this->reason})" : '');
+        $label = "Stock adjustment - {$this->item_label}" . ($this->reason ? " ({$this->reason})" : '');
 
         $entries = $this->type == 'out'
             ? [
                 ['account_id' => $shrinkageAccount->id, 'type' => 'debit', 'amount' => $amount, 'description' => $label],
-                ['account_id' => $inventoryAccount->id, 'type' => 'credit', 'amount' => $amount, 'description' => "Inventory reduced - {$product->name}"],
+                ['account_id' => $inventoryAccount->id, 'type' => 'credit', 'amount' => $amount, 'description' => "Inventory reduced - {$this->item_label}"],
             ]
             : [
-                ['account_id' => $inventoryAccount->id, 'type' => 'debit', 'amount' => $amount, 'description' => "Inventory increased - {$product->name}"],
+                ['account_id' => $inventoryAccount->id, 'type' => 'debit', 'amount' => $amount, 'description' => "Inventory increased - {$this->item_label}"],
                 ['account_id' => $shrinkageAccount->id, 'type' => 'credit', 'amount' => $amount, 'description' => $label],
             ];
 

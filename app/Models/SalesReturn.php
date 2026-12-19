@@ -13,6 +13,7 @@ use App\Models\Sale;
 use App\Models\Customer;
 use App\Models\SalesReturnItem;
 use App\Models\Product;
+use App\Support\StockTarget;
 use App\Traits\AccountingTrait;
 use Illuminate\Support\Facades\DB;
 
@@ -84,11 +85,9 @@ class SalesReturn extends Model
                 return;
             }
 
-            // 1. Increase product stock (returned items)
-            $this->updateProductStock();
-
-            // 2. Create stock movement
-            $this->createStockMovements();
+            // 1 + 2. Put the returned stock back on the row the sale took it
+            // from (variant / shared-stock bulk product) and log the movement.
+            $this->restockReturnedItems();
 
             // 3. Reverse accounting entries
             $this->reverseAccounting();
@@ -112,17 +111,14 @@ class SalesReturn extends Model
                 return;
             }
 
-            // 1. Decrease product stock (reverse the return)
+            // 1. Take the returned stock out again, from the same row it was
+            // put back on (StockTarget locks it for this transaction).
             foreach ($this->items as $item) {
-                // Locked for the duration of the transaction so a concurrent
-                // sale/purchase of the same product can't interleave with
-                // this read-modify-write.
-                $product = Product::where('id', $item->product_id)->lockForUpdate()->first();
-                if ($product->current_stock < $item->quantity) {
-                    throw new \Exception("Cannot delete this sales return: reversing it would take {$product->name}'s stock negative (some of it may have been sold or moved since).");
+                try {
+                    StockTarget::move($item->product_id, $item->product_variant_id, -(float) $item->quantity);
+                } catch (\Exception $e) {
+                    throw new \Exception("Cannot delete this sales return: reversing it would take stock negative (some of it may have been sold or moved since). " . $e->getMessage());
                 }
-                $product->current_stock -= $item->quantity;
-                $product->save();
             }
 
             // 2. Delete stock movements
@@ -155,15 +151,10 @@ class SalesReturn extends Model
         }
 
         $sale->refunded_amount = (float) $sale->refunded_amount + (float) $this->total_amount;
-        // A return against a sale that's ALREADY fully paid (refund_method
-        // cash/bank/cheque - real money going back out, not reducing a
-        // receivable) has nothing left "owed" to floor below - without
-        // max(0, ...) this went negative (e.g. -960), which read as if the
-        // customer somehow owed less than nothing instead of the sale
-        // simply staying settled. Confirmed live: a return on an
-        // already-paid cash sale produced due_amount = -960.
-        $sale->due_amount = max(0, $sale->total_amount - $sale->paid_amount - $sale->refunded_amount);
-        $sale->status = $sale->due_amount <= 0 ? 'paid' : ($sale->paid_amount > 0 ? 'partial' : $sale->status);
+        // Only a 'credit' return reduces what's due (Sale::refreshDueAndStatus).
+        // A cash/bank/cheque refund gives the money back instead, so due
+        // stays where it was rather than going negative.
+        $sale->refreshDueAndStatus();
         $sale->saveQuietly();
     }
 
@@ -178,48 +169,37 @@ class SalesReturn extends Model
         }
 
         $sale->refunded_amount = max(0, (float) $sale->refunded_amount - (float) $this->total_amount);
-        $sale->due_amount = max(0, $sale->total_amount - $sale->paid_amount - $sale->refunded_amount);
-        $sale->status = $sale->due_amount <= 0 ? 'paid' : ($sale->paid_amount > 0 ? 'partial' : 'confirmed');
+        $sale->refreshDueAndStatus(false, $this->id); // this return is still in the table while it's being deleted
         $sale->saveQuietly();
     }
 
     /**
-     * Update product stock (increase for return)
+     * Put returned stock back and log one movement per line. Uses the same
+     * row the sale took it from: the variant for a variant line, or the
+     * bulk product (scaled by conversion_factor) for a shared-stock packet.
+     * Before this, a variant's stock always went back to the parent product.
      */
-    private function updateProductStock()
+    private function restockReturnedItems()
     {
         foreach ($this->items as $item) {
-            // Locked for the duration of the transaction, and re-cached onto
-            // the item so createStockMovements() (which reads $item->product
-            // right after) sees this same updated, locked instance instead
-            // of a stale pre-increment one.
-            $product = Product::where('id', $item->product_id)->lockForUpdate()->first();
-            $product->current_stock += $item->quantity;
-            $product->save();
-            $item->setRelation('product', $product);
-        }
-    }
-
-    /**
-     * Create stock movement records
-     */
-    private function createStockMovements()
-    {
-        foreach ($this->items as $item) {
-            $product = $item->product;
-            $oldStock = $product->current_stock - $item->quantity;
+            $moved = StockTarget::move($item->product_id, $item->product_variant_id, (float) $item->quantity);
+            if (!$moved) {
+                continue;
+            }
+            [, $before, $after] = $moved;
 
             StockMovement::create([
-                'product_id' => $product->id,
+                'product_id' => $item->product_id,
+                'product_variant_id' => $item->product_variant_id,
                 'type' => 'in',
                 'reference_type' => 'sales_return',
                 'reference_id' => $this->id,
                 'quantity' => $item->quantity,
                 'unit_price' => $item->unit_price,
                 'total_price' => $item->total_price,
-                'stock_before' => $oldStock,
-                'stock_after' => $product->current_stock,
-                'notes' => "Sales Return #{$this->return_no} - Customer: {$this->customer->name}"
+                'stock_before' => $before,
+                'stock_after' => $after,
+                'notes' => "Sales Return #{$this->return_no}" . ($this->customer ? " - Customer: {$this->customer->name}" : ''),
             ]);
         }
     }
@@ -284,7 +264,7 @@ class SalesReturn extends Model
         $cogsAmount = $this->items->sum(function ($item) {
             $unitCost = $item->saleItem->unit_cost ?? null;
             if ($unitCost === null) {
-                $unitCost = $item->product->purchase_price ?? 0;
+                $unitCost = StockTarget::unitCost($item->product_id, $item->product_variant_id);
             }
             return $item->quantity * $unitCost;
         });

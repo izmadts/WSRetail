@@ -96,7 +96,45 @@ class Sale extends Model
         // necessarily set on the in-memory model yet the first time this
         // runs (creating() fires before the insert) - null-coalesce so a
         // brand-new sale doesn't compute due_amount against null.
-        $this->due_amount = $this->total_amount - $this->paid_amount - ($this->refunded_amount ?? 0);
+        // Only CREDIT returns reduce what is still owed. A cash/bank refund
+        // gives the money back instead, so due doesn't move (see
+        // creditReturnedAmount()).
+        $this->due_amount = $this->total_amount - $this->paid_amount - $this->creditReturnedAmount();
+    }
+
+    /**
+     * Total of this sale's returns settled as 'credit' - the ones that reduce
+     * what the customer owes (SalesReturn::reverseAccounting credits
+     * Receivable for them). A cash/bank/cheque refund hands money back, so it
+     * leaves due alone. refunded_amount keeps the total of ALL returns, for
+     * display.
+     */
+    public function creditReturnedAmount(?int $excludeReturnId = null): float
+    {
+        if (!$this->exists) {
+            return 0.0;
+        }
+
+        return (float) SalesReturn::where('sale_id', $this->id)
+            ->where('refund_method', 'credit')
+            ->when($excludeReturnId, fn ($q) => $q->where('id', '!=', $excludeReturnId))
+            ->sum('total_amount');
+    }
+
+    /**
+     * The one place due_amount/status are derived after payments and
+     * returns. Doesn't save. Status is only re-derived for a posted sale
+     * unless $alwaysSetStatus.
+     */
+    public function refreshDueAndStatus(bool $alwaysSetStatus = false, ?int $excludeReturnId = null): void
+    {
+        $this->due_amount = round((float) $this->total_amount - (float) $this->paid_amount - $this->creditReturnedAmount($excludeReturnId), 2);
+
+        if ($alwaysSetStatus || in_array($this->status, ['confirmed', 'partial', 'paid'])) {
+            $this->status = $this->due_amount <= 0.01
+                ? 'paid'
+                : ((float) $this->paid_amount > 0.01 ? 'partial' : 'confirmed');
+        }
     }
 
     // Accessors

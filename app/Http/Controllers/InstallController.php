@@ -40,13 +40,46 @@ class InstallController extends Controller
         return storage_path('installed');
     }
 
+    /**
+     * Real server checks for the welcome page (it used to show fixed green
+     * ticks, and claimed PHP 8.1 while the app needs 8.2). Each row is
+     * [label, ok, required].
+     */
+    private function requirements(): array
+    {
+        $rows = [['PHP 8.2 or newer (this server: ' . PHP_VERSION . ')', version_compare(PHP_VERSION, '8.2.0', '>='), true]];
+
+        foreach (['pdo_mysql' => 'PDO MySQL', 'mbstring' => 'Mbstring', 'openssl' => 'OpenSSL', 'tokenizer' => 'Tokenizer',
+            'xml' => 'XML', 'ctype' => 'Ctype', 'json' => 'JSON', 'fileinfo' => 'Fileinfo (file uploads)', 'dom' => 'DOM (PDF invoices)',
+            'curl' => 'cURL (license check)'] as $ext => $label) {
+            $rows[] = [$label . ' extension', extension_loaded($ext), true];
+        }
+        $rows[] = ['BCMath extension (precise stock maths)', extension_loaded('bcmath'), false];
+        $rows[] = ['Zip extension (backups)', extension_loaded('zip'), false];
+        $rows[] = ['GD extension (logos/images in PDFs)', extension_loaded('gd'), false];
+
+        foreach (['storage', 'bootstrap/cache', 'public/uploads'] as $dir) {
+            $path = base_path($dir);
+            $rows[] = ["Folder {$dir} is writable", is_dir($path) ? is_writable($path) : is_writable(dirname($path)), true];
+        }
+
+        return $rows;
+    }
+
     public function index()
     {
-        return view('install.index');
+        $requirements = $this->requirements();
+        $ready = collect($requirements)->every(fn ($r) => $r[1] || !$r[2]);
+
+        return view('install.index', compact('requirements', 'ready'));
     }
 
     public function step1()
     {
+        if (!collect($this->requirements())->every(fn ($r) => $r[1] || !$r[2])) {
+            return redirect()->route('install.index')->with('error', 'Fix the failed server requirements first.');
+        }
+
         return view('install.step1');
     }
 

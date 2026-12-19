@@ -362,7 +362,12 @@ class Product extends Model
             return false;
         }
 
-        $amount = round((float) $this->current_stock * (float) $this->purchase_price, 2);
+        // The value recorded when the opening stock came in - not today's
+        // stock x cost, which has moved with every sale and purchase since.
+        $move = StockMovement::where('reference_type', 'opening')->where('reference_id', $this->id)->first();
+        $amount = $move
+            ? round((float) $move->total_price, 2)
+            : round((float) $this->current_stock * (float) $this->purchase_price, 2);
         if ($amount <= 0) {
             return false;
         }

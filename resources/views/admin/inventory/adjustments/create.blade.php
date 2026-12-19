@@ -19,16 +19,35 @@
                 <!-- Product -->
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Product <span class="text-red-500">*</span></label>
-                    <select name="product_id" required
-                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 @error('product_id') border-red-500 @enderror">
+                    {{-- A variant product is adjusted per variant (its stock lives
+                         there); a shared-stock product is adjusted as its bulk
+                         stock. The chosen option fills product_id and
+                         product_variant_id below. --}}
+                    <select id="adjustTarget" required
+                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 @error('product_id') border-red-500 @enderror @error('product_variant_id') border-red-500 @enderror">
                         <option value="">Select Product</option>
                         @foreach($products as $product)
-                        <option value="{{ $product->id }}" data-stock="{{ $product->current_stock }}">
-                            {{ $product->name }} ({{ $product->code }}) - Stock: {{ number_format($product->current_stock, 2) }} {{ $product->unit }}
-                        </option>
+                            @if($product->has_variants && !$product->use_shared_stock && $product->variants->isNotEmpty())
+                                <optgroup label="{{ $product->name }} ({{ $product->code }})">
+                                    @foreach($product->variants as $variant)
+                                    <option value="{{ $product->id }}:{{ $variant->id }}" data-stock="{{ $variant->current_stock }}"
+                                        {{ old('product_variant_id') == $variant->id ? 'selected' : '' }}>
+                                        {{ $product->name }} - {{ $variant->label }} - Stock: {{ number_format($variant->current_stock, 2) }}
+                                    </option>
+                                    @endforeach
+                                </optgroup>
+                            @else
+                                <option value="{{ $product->id }}:" data-stock="{{ $product->current_stock }}"
+                                    {{ old('product_id') == $product->id && !old('product_variant_id') ? 'selected' : '' }}>
+                                    {{ $product->name }} ({{ $product->code }}) - Stock: {{ number_format($product->current_stock, 2) }} {{ $product->unit }}
+                                </option>
+                            @endif
                         @endforeach
                     </select>
+                    <input type="hidden" name="product_id" id="adjustProductId" value="{{ old('product_id') }}">
+                    <input type="hidden" name="product_variant_id" id="adjustVariantId" value="{{ old('product_variant_id') }}">
                     @error('product_id')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
+                    @error('product_variant_id')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
                 </div>
                 
                 <!-- Type -->
@@ -93,14 +112,19 @@
 @push('scripts')
 <script>
     document.addEventListener('DOMContentLoaded', function() {
-        const productSelect = document.querySelector('select[name="product_id"]');
+        const productSelect = document.getElementById('adjustTarget');
+        const productIdInput = document.getElementById('adjustProductId');
+        const variantIdInput = document.getElementById('adjustVariantId');
         const currentStockDisplay = document.getElementById('currentStockDisplay');
-        
+
         productSelect.addEventListener('change', function() {
             const selectedOption = this.options[this.selectedIndex];
+            const parts = (selectedOption.value || '').split(':');
+            productIdInput.value = parts[0] || '';
+            variantIdInput.value = parts[1] || '';
             if (selectedOption.value) {
                 const stock = selectedOption.dataset.stock || 0;
-                const productName = selectedOption.text.split(' - ')[0];
+                const productName = selectedOption.text.replace(/ - Stock:.*$/s, '').trim();
                 currentStockDisplay.textContent = productName + ' - Current Stock: ' + parseFloat(stock).toFixed(2);
                 currentStockDisplay.className = 'w-full px-3 py-2 bg-gray-50 border border-gray-300 rounded-lg text-gray-700';
             } else {
@@ -108,6 +132,9 @@
                 currentStockDisplay.className = 'w-full px-3 py-2 bg-gray-50 border border-gray-300 rounded-lg text-gray-400';
             }
         });
+        if (productSelect.value) {
+            productSelect.dispatchEvent(new Event('change'));
+        }
     });
 </script>
 @endpush

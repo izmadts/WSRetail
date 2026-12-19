@@ -41,7 +41,7 @@
                             {{ $adjustment->created_at->format('d-m-Y H:i') }}
                         </td>
                         <td class="py-3 px-2">
-                            <span class="font-medium text-gray-900">{{ $adjustment->product->name ?? 'Deleted' }}</span>
+                            <span class="font-medium text-gray-900">{{ $adjustment->product->name ?? 'Deleted' }}@if($adjustment->variant) - {{ $adjustment->variant->label }}@endif</span>
                         </td>
                         <td class="py-3 px-2 text-center">
                             <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium {{ $adjustment->type == 'in' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800' }}">

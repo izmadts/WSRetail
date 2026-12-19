@@ -72,7 +72,8 @@ class AccountReconciliationService
             $this->scanUnbalanced(),
             $this->scanBrokenAccountRefs(),
             $this->scanAmountMismatches(),
-            $this->scanPaymentAggregates()
+            $this->scanPaymentAggregates(),
+            $this->scanSaleCashGaps()
         );
 
         $bySeverity = ['critical' => 0, 'high' => 0, 'medium' => 0, 'low' => 0];
@@ -169,20 +170,37 @@ class AccountReconciliationService
                 continue;
             }
             $product = $adjustment->product;
-            $amount = $product ? round((float) $adjustment->quantity * (float) $product->purchase_price, 2) : 0;
+            $amount = $product ? round((float) $adjustment->quantity * \App\Support\StockTarget::unitCost($adjustment->product_id, $adjustment->product_variant_id), 2) : 0;
             if ($amount <= 0) {
                 continue;
             }
             $issues[] = $this->issue('missing', 'adjustment', $adjustment->id, "Stock Adjustment #{$adjustment->id} ({$product->name}) has no ledger entries. Amount would be reconstructed from the product's CURRENT purchase price (Rs. " . number_format($amount, 2) . ") - verify against historical records if the price has changed since.", 'medium', true, 'confirm_required');
         }
 
-        foreach (Product::where('current_stock', '>', 0)->get() as $product) {
-            $amount = round((float) $product->current_stock * (float) $product->purchase_price, 2);
-            if ($amount <= 0 || $this->hasEntries('opening', $product->id)) {
+        // Opening stock is only "missing" when the product really had some:
+        // it has an opening movement with value but no ledger entry, or its
+        // stock came from nowhere (no movement of any kind). It used to flag
+        // EVERY product with stock and no opening entry - including stock
+        // that came in through purchases - and the "fix" then posted the
+        // whole current stock to Inventory a second time.
+        $openingMoves = StockMovement::where('reference_type', 'opening')->get()->keyBy('reference_id');
+        $productsWithMoves = StockMovement::distinct()->pluck('product_id')->flip();
+        foreach (Product::where('current_stock', '>', 0)->orWhereIn('id', $openingMoves->keys())->get() as $product) {
+            if ($this->hasEntries('opening', $product->id)) {
                 continue;
             }
-            $hasStock = StockMovement::where('reference_type', 'opening')->where('reference_id', $product->id)->exists();
-            $issues[] = $this->issue('missing', 'opening', $product->id, "Product #{$product->id} ({$product->name}) opening stock has no ledger entry.", 'medium', true, 'safe');
+            $move = $openingMoves->get($product->id);
+            if ($move) {
+                $amount = round((float) $move->total_price, 2);
+            } elseif (!isset($productsWithMoves[$product->id])) {
+                $amount = round((float) $product->current_stock * (float) $product->purchase_price, 2);
+            } else {
+                continue;
+            }
+            if ($amount <= 0) {
+                continue;
+            }
+            $issues[] = $this->issue('missing', 'opening', $product->id, "Product #{$product->id} ({$product->name}) opening stock (Rs. " . number_format($amount, 2) . ") has no ledger entry.", 'medium', true, 'safe');
         }
 
         return $issues;
@@ -399,6 +417,74 @@ class AccountReconciliationService
         return $issues;
     }
 
+    /**
+     * Cash/Bank must have received exactly what was actually paid on each
+     * posted sale. The old posting debited Cash for a cash-term sale's FULL
+     * total at confirm even when nothing was paid yet - every unpaid
+     * storefront (COD) order overstated Cash this way, and none of the
+     * checks above could see it because the entries themselves balance.
+     * Compares the real paid_amount with the Cash/Bank debits posted under
+     * 'sale' + 'sale_payment' for that sale (ported from WSERP's
+     * cash_posting_gap check, widened to every posted sale).
+     */
+    private function scanSaleCashGaps(): array
+    {
+        $issues = [];
+
+        $cashBankIds = Account::whereIn('code', ['1010', '1020'])->pluck('id');
+        if ($cashBankIds->isEmpty()) {
+            return $issues;
+        }
+
+        $posted = JournalEntry::whereIn('reference_type', ['sale', 'sale_payment'])
+            ->whereIn('account_id', $cashBankIds)
+            ->where('type', 'debit')
+            ->groupBy('reference_id')
+            ->selectRaw('reference_id, SUM(amount) as total')
+            ->pluck('total', 'reference_id');
+
+        $postedSaleIds = JournalEntry::where('reference_type', 'sale')->distinct()->pluck('reference_id')->flip();
+
+        foreach (Sale::whereIn('status', ['confirmed', 'partial', 'paid'])->get(['id', 'invoice_no', 'paid_amount']) as $sale) {
+            if (!isset($postedSaleIds[$sale->id])) {
+                continue; // no base entry at all - reported as 'missing' above
+            }
+            $expected = round((float) $sale->paid_amount, 2);
+            $actual = round((float) ($posted[$sale->id] ?? 0), 2);
+            if (abs($expected - $actual) > 0.01) {
+                $issues[] = $this->issue(
+                    'cash_posting_gap',
+                    'sale',
+                    $sale->id,
+                    "Sale #{$sale->invoice_no}: Rs. " . number_format($expected, 2) . ' has actually been received, but Cash/Bank show Rs. '
+                        . number_format($actual, 2) . ' for it. Fix re-posts the unpaid part to Receivable and replays the real payments.',
+                    'high',
+                    true,
+                    'safe'
+                );
+            }
+        }
+
+        return $issues;
+    }
+
+    /** The cash gap for one sale, or null when its Cash/Bank postings match what was paid. */
+    private function saleCashGap(int $saleId): ?float
+    {
+        $sale = Sale::find($saleId);
+        if (!$sale) {
+            return null;
+        }
+        $actual = (float) JournalEntry::whereIn('reference_type', ['sale', 'sale_payment'])
+            ->where('reference_id', $saleId)
+            ->whereIn('account_id', Account::whereIn('code', ['1010', '1020'])->pluck('id'))
+            ->where('type', 'debit')
+            ->sum('amount');
+        $gap = round($actual - (float) $sale->paid_amount, 2);
+
+        return abs($gap) > 0.01 ? $gap : null;
+    }
+
     // =========================================================
     // FIX
     // =========================================================
@@ -465,6 +551,7 @@ class AccountReconciliationService
             'missing' => !$this->hasEntries($type, $id),
             'duplicate' => JournalEntry::where('reference_type', $type)->where('reference_id', $id)->count() > 2,
             'amount_mismatch' => true, // re-derived fresh inside the fix itself
+            'cash_posting_gap' => $type === 'sale' && $this->saleCashGap($id) !== null,
             default => false, // orphaned/unbalanced/broken_account are never auto-applied
         };
     }
@@ -550,6 +637,20 @@ class AccountReconciliationService
                 $sale = Sale::find($id);
                 if (!$sale || !in_array($sale->status, ['confirmed', 'paid', 'partial'])) {
                     return false;
+                }
+                if ($category === 'cash_posting_gap') {
+                    // Rebuild from the real payments (ported from WSERP):
+                    // post the sale as if nothing was paid at posting (all
+                    // Receivable), then replay every recorded payment, each
+                    // moving its own amount from Receivable to Cash/Bank.
+                    JournalEntry::where('reference_type', 'sale')->where('reference_id', $id)->delete();
+                    JournalEntry::where('reference_type', 'sale_payment')->where('reference_id', $id)->delete();
+                    $realPaid = $sale->paid_amount;
+                    $sale->paid_amount = 0;
+                    $this->saleService->repostAccountingOnly($sale);
+                    $sale->paid_amount = $realPaid;
+                    $this->saleService->repostAllPaymentAccounting($sale);
+                    return true;
                 }
                 if ($category !== 'missing') {
                     JournalEntry::where('reference_type', 'sale')->where('reference_id', $id)->delete();

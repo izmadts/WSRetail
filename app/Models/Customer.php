@@ -135,7 +135,13 @@ class Customer extends Authenticatable
 
     public function getTotalReturnedAttribute()
     {
-        return $this->sales()->whereIn('status', self::BALANCE_SALE_STATUSES)->sum('refunded_amount');
+        // Only 'credit' returns reduce what the customer owes (they credit
+        // Receivable). A cash/bank refund gives the money back, so it must
+        // not also come off the balance - summing sales.refunded_amount (all
+        // returns) showed a refunded customer as having paid in advance.
+        return SalesReturn::where('refund_method', 'credit')
+            ->whereHas('sale', fn ($q) => $q->where('customer_id', $this->id)->whereIn('status', self::BALANCE_SALE_STATUSES))
+            ->sum('total_amount');
     }
 
     // Direct payments (not against any Sale) - the opening-balance /

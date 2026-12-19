@@ -60,51 +60,123 @@ class SalesReturnController extends Controller
             'items.*.total_price' => 'required|numeric|min:0',
         ]);
 
-        // A sale item can't be returned more than was actually sold, once
-        // you account for whatever's already been returned against it.
-        // whereHas('salesReturn') matters here: SalesReturnItem rows aren't
-        // soft-deleted themselves, only their parent SalesReturn is, so a
-        // plain where() would still count quantity from a deleted (reversed)
-        // return.
+        $sale = Sale::findOrFail($validated['sale_id']);
+
+        // Only a posted sale has stock and revenue to reverse - a draft or
+        // cancelled one never moved anything.
+        if (!in_array($sale->status, ['confirmed', 'partial', 'paid'])) {
+            throw ValidationException::withMessages([
+                'sale_id' => "Sale {$sale->invoice_no} is {$sale->status} - only a confirmed, partial or paid sale can be returned.",
+            ]);
+        }
+
+        // Every line is checked against the sale line it claims to return:
+        // it must belong to THIS sale, can't exceed what's left to return,
+        // and can't be refunded at more than it was sold for. The product
+        // and variant are taken from the sale line, never from the form.
+        // Before this, a return could name another sale's item, or a price
+        // of 999 for an item sold at 150, and the extra was paid out.
+        $itemsData = [];
         foreach ($validated['items'] as $item) {
-            $saleItem = SaleItem::find($item['sale_item_id']);
-            $alreadyReturned = SalesReturnItem::where('sale_item_id', $item['sale_item_id'])
+            $saleItem = SaleItem::with('product')->find($item['sale_item_id']);
+            if (!$saleItem || (int) $saleItem->sale_id !== (int) $sale->id) {
+                throw ValidationException::withMessages([
+                    'items' => 'One of the returned items does not belong to sale ' . $sale->invoice_no . '.',
+                ]);
+            }
+
+            // whereHas('salesReturn') matters here: SalesReturnItem rows
+            // aren't soft-deleted themselves, only their parent SalesReturn
+            // is, so a plain where() would still count a deleted return.
+            $alreadyReturned = SalesReturnItem::where('sale_item_id', $saleItem->id)
                 ->whereHas('salesReturn')
                 ->sum('quantity');
-            $available = $saleItem->quantity - $alreadyReturned;
+            $available = round((float) $saleItem->quantity - (float) $alreadyReturned, 2);
+            $name = $saleItem->product->name ?? 'item';
 
-            if ($item['quantity'] > $available) {
+            if ((float) $item['quantity'] > $available + 0.0001) {
                 throw ValidationException::withMessages([
-                    'items' => "Cannot return {$item['quantity']} of \"{$saleItem->product->name}\" - only {$available} remaining available to return.",
+                    'items' => "Cannot return {$item['quantity']} of \"{$name}\" - only {$available} remaining available to return.",
+                ]);
+            }
+
+            // Price per unit can't be above the original line's; tax is the
+            // original line's tax for this share of the quantity, and the
+            // discount at least that share of the original discount (the form
+            // sends the WHOLE line's discount/tax even for a partial return).
+            $quantity = (float) $item['quantity'];
+            $share = (float) $saleItem->quantity > 0 ? $quantity / (float) $saleItem->quantity : 0;
+            if ((float) $item['unit_price'] > (float) $saleItem->unit_price + 0.001) {
+                throw ValidationException::withMessages([
+                    'items' => "\"{$name}\": unit price Rs. " . number_format((float) $item['unit_price'], 2) . ' is higher than the original Rs. ' . number_format((float) $saleItem->unit_price, 2) . '.',
+                ]);
+            }
+            $tax = round((float) $saleItem->tax * $share, 2);
+            $discount = max(round((float) ($item['discount'] ?? 0), 2), round((float) $saleItem->discount * $share, 2));
+            $lineTotal = round($quantity * (float) $item['unit_price'] - $discount + $tax, 2);
+
+            // What this many units really cost the customer on the sale line
+            // (its own discount and tax included).
+            $soldPerUnit = (float) $saleItem->quantity > 0 ? (float) $saleItem->total_price / (float) $saleItem->quantity : 0;
+            $maxLine = round($soldPerUnit * $quantity, 2);
+            if ($lineTotal > $maxLine + 0.01 || $lineTotal < 0) {
+                throw ValidationException::withMessages([
+                    'items' => "\"{$name}\": return value Rs. " . number_format($lineTotal, 2) . " is more than it was sold for (Rs. " . number_format($maxLine, 2) . " for {$quantity}).",
+                ]);
+            }
+
+            $itemsData[] = [
+                'sale_item_id' => $saleItem->id,
+                'product_id' => $saleItem->product_id,
+                'product_variant_id' => $saleItem->product_variant_id,
+                'quantity' => $quantity,
+                'unit_price' => (float) $item['unit_price'],
+                'discount' => $discount,
+                'tax' => $tax,
+                'total_price' => $lineTotal,
+            ];
+        }
+
+        // sub_total is the gross pre-discount/tax total (matching Sale's own
+        // convention) - discount/tax are applied once, on top of it.
+        $subTotal = collect($itemsData)->sum(fn ($i) => $i['quantity'] * $i['unit_price']);
+        $totalDiscount = collect($itemsData)->sum('discount');
+        $totalTax = collect($itemsData)->sum('tax');
+        $totalAmount = round($subTotal - $totalDiscount + $totalTax, 2);
+
+        // All returns together can't exceed the sale's own total (this also
+        // covers an invoice-level discount the line prices don't show).
+        $previousReturns = (float) SalesReturn::where('sale_id', $sale->id)->sum('total_amount');
+        $returnable = round((float) $sale->total_amount - $previousReturns, 2);
+        if ($totalAmount > $returnable + 0.01) {
+            throw ValidationException::withMessages([
+                'items' => 'This return is Rs. ' . number_format($totalAmount, 2) . ' but only Rs. ' . number_format(max(0, $returnable), 2)
+                    . ' of invoice ' . $sale->invoice_no . ' is left to return.',
+            ]);
+        }
+
+        // A cash/bank/cheque refund pays money OUT, so it can only give back
+        // what the customer actually paid on this invoice (minus earlier
+        // refunds paid out). Anything beyond that was never paid and must be
+        // settled as 'credit' (reduces what they owe). Ported from WSERP.
+        if ($validated['refund_method'] !== 'credit') {
+            $alreadyRefunded = (float) SalesReturn::where('sale_id', $sale->id)
+                ->where('refund_method', '!=', 'credit')
+                ->sum('total_amount');
+            $refundable = max(0, round((float) $sale->paid_amount - $alreadyRefunded, 2));
+
+            if ($totalAmount > $refundable + 0.01) {
+                throw ValidationException::withMessages([
+                    'refund_method' => 'This return is Rs. ' . number_format($totalAmount, 2)
+                        . ' but the customer has only paid Rs. ' . number_format($refundable, 2)
+                        . ' on invoice ' . $sale->invoice_no . ' that can be refunded in cash/bank/cheque.'
+                        . ' Choose "Credit" (reduces what the customer owes) instead.',
                 ]);
             }
         }
 
         try {
-            DB::transaction(function () use ($validated) {
-            $sale = Sale::find($validated['sale_id']);
-
-            // sub_total is the gross pre-discount/tax total (matching Sale's
-            // own convention) - discount/tax are applied once, on top of it,
-            // not baked into sub_total AND applied again.
-            $subTotal = 0;
-            $totalDiscount = 0;
-            $totalTax = 0;
-            $itemsData = [];
-
-            foreach ($validated['items'] as $item) {
-                $itemTotal = $item['quantity'] * $item['unit_price'];
-                $itemDiscount = $item['discount'] ?? 0;
-                $itemTax = $item['tax'] ?? 0;
-
-                $subTotal += $itemTotal;
-                $totalDiscount += $itemDiscount;
-                $totalTax += $itemTax;
-                $itemsData[] = $item;
-            }
-
-            $totalAmount = $subTotal - $totalDiscount + $totalTax;
-
+            DB::transaction(function () use ($validated, $sale, $itemsData, $subTotal, $totalDiscount, $totalTax, $totalAmount) {
             $salesReturn = SalesReturn::create([
                 'sale_id' => $validated['sale_id'],
                 'customer_id' => $sale->customer_id,
@@ -120,21 +192,13 @@ class SalesReturnController extends Controller
             ]);
 
             foreach ($itemsData as $itemData) {
-                $salesReturn->items()->create([
-                    'sale_item_id' => $itemData['sale_item_id'],
-                    'product_id' => $itemData['product_id'],
-                    'quantity' => $itemData['quantity'],
-                    'unit_price' => $itemData['unit_price'],
-                    'discount' => $itemData['discount'] ?? 0,
-                    'tax' => $itemData['tax'] ?? 0,
-                    'total_price' => $itemData['total_price'],
-                ]);
+                $salesReturn->items()->create($itemData);
             }
 
             // Items now exist - safe to reverse stock/accounting.
             // (This used to run in a model created() hook that fired before
             // any items existed, making it a silent no-op.)
-            $salesReturn->load('items.product');
+            $salesReturn->load('items.product', 'items.saleItem');
             $salesReturn->reverseStockAndAccounting();
             });
         } catch (\Exception $e) {

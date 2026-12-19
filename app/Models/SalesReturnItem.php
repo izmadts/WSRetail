@@ -10,6 +10,7 @@ class SalesReturnItem extends Model
         'sales_return_id',
         'sale_item_id',
         'product_id',
+        'product_variant_id',
         'quantity',
         'unit_price',
         'discount',
@@ -38,5 +39,10 @@ class SalesReturnItem extends Model
     public function product()
     {
         return $this->belongsTo(Product::class);
+    }
+
+    public function variant()
+    {
+        return $this->belongsTo(ProductVariant::class, 'product_variant_id');
     }
 }

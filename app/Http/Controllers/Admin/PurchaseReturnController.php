@@ -60,50 +60,107 @@ class PurchaseReturnController extends Controller
             'items.*.total_price' => 'required|numeric|min:0',
         ]);
 
-        // Guard: never let a return exceed what was actually purchased
-        // (minus anything already returned against that same line item).
+        $purchase = Purchase::findOrFail($validated['purchase_id']);
+
+        if (!in_array($purchase->status, ['received', 'partial', 'paid'])) {
+            throw ValidationException::withMessages([
+                'purchase_id' => "Purchase {$purchase->invoice_no} is {$purchase->status} - only received goods can be returned.",
+            ]);
+        }
+
+        // Each line must belong to THIS purchase, can't exceed what's left
+        // to return, and can't be valued above what was paid for it. The
+        // product and variant come from the purchase line, not the form.
+        $itemsData = [];
         foreach ($validated['items'] as $item) {
-            $purchaseItem = PurchaseItem::find($item['purchase_item_id']);
+            $purchaseItem = PurchaseItem::with('product')->find($item['purchase_item_id']);
+            if (!$purchaseItem || (int) $purchaseItem->purchase_id !== (int) $purchase->id) {
+                throw ValidationException::withMessages([
+                    'items' => 'One of the returned items does not belong to purchase ' . $purchase->invoice_no . '.',
+                ]);
+            }
+
             // whereHas('purchaseReturn') respects PurchaseReturn's soft-delete
             // scope - without it, a deleted return's items kept permanently
             // counting as "already returned" even though its stock/ledger
             // effect had been fully undone.
-            $alreadyReturned = PurchaseReturnItem::where('purchase_item_id', $item['purchase_item_id'])
+            $alreadyReturned = PurchaseReturnItem::where('purchase_item_id', $purchaseItem->id)
                 ->whereHas('purchaseReturn')
                 ->sum('quantity');
-            $availableToReturn = $purchaseItem->quantity - $alreadyReturned;
+            $availableToReturn = round((float) $purchaseItem->quantity - (float) $alreadyReturned, 2);
+            $name = $purchaseItem->product->name ?? 'item';
 
-            if ($item['quantity'] > $availableToReturn) {
+            if ((float) $item['quantity'] > $availableToReturn + 0.0001) {
                 throw ValidationException::withMessages([
-                    'items' => "Cannot return {$item['quantity']} of \"{$purchaseItem->product->name}\" - only {$availableToReturn} available to return.",
+                    'items' => "Cannot return {$item['quantity']} of \"{$name}\" - only {$availableToReturn} available to return.",
+                ]);
+            }
+
+            // Price per unit can't be above the original line's; tax is the
+            // original line's tax for this share of the quantity, and the
+            // discount at least that share of the original discount (the form
+            // sends the WHOLE line's discount/tax even for a partial return).
+            $quantity = (float) $item['quantity'];
+            $share = (float) $purchaseItem->quantity > 0 ? $quantity / (float) $purchaseItem->quantity : 0;
+            if ((float) $item['unit_price'] > (float) $purchaseItem->unit_price + 0.001) {
+                throw ValidationException::withMessages([
+                    'items' => "\"{$name}\": unit price Rs. " . number_format((float) $item['unit_price'], 2) . ' is higher than the original Rs. ' . number_format((float) $purchaseItem->unit_price, 2) . '.',
+                ]);
+            }
+            $tax = round((float) $purchaseItem->tax * $share, 2);
+            $discount = max(round((float) ($item['discount'] ?? 0), 2), round((float) $purchaseItem->discount * $share, 2));
+            $lineTotal = round($quantity * (float) $item['unit_price'] - $discount + $tax, 2);
+
+            $paidPerUnit = (float) $purchaseItem->quantity > 0 ? (float) $purchaseItem->total_price / (float) $purchaseItem->quantity : 0;
+            $maxLine = round($paidPerUnit * $quantity, 2);
+            if ($lineTotal > $maxLine + 0.01 || $lineTotal < 0) {
+                throw ValidationException::withMessages([
+                    'items' => "\"{$name}\": return value Rs. " . number_format($lineTotal, 2) . " is more than was paid for it (Rs. " . number_format($maxLine, 2) . " for {$quantity}).",
+                ]);
+            }
+
+            $itemsData[] = [
+                'purchase_item_id' => $purchaseItem->id,
+                'product_id' => $purchaseItem->product_id,
+                'product_variant_id' => $purchaseItem->product_variant_id,
+                'quantity' => $quantity,
+                'unit_price' => (float) $item['unit_price'],
+                'discount' => $discount,
+                'tax' => $tax,
+                'total_price' => $lineTotal,
+            ];
+        }
+
+        // sub_total is the gross amount; discount and tax are applied once
+        // on top of it. (They used to be inside sub_total AND applied again,
+        // so a line discount was taken off twice.)
+        $subTotal = collect($itemsData)->sum(fn ($i) => $i['quantity'] * $i['unit_price']);
+        $totalDiscount = collect($itemsData)->sum('discount');
+        $totalTax = collect($itemsData)->sum('tax');
+        $totalAmount = round($subTotal - $totalDiscount + $totalTax, 2);
+
+        // A cash/bank/cheque refund means the supplier pays money back, which
+        // is only possible for what we actually paid on this invoice (minus
+        // earlier refunds). Anything beyond that must be 'credit' (reduces
+        // what we owe). Ported from WSERP.
+        if ($validated['refund_method'] !== 'credit') {
+            $alreadyRefunded = (float) PurchaseReturn::where('purchase_id', $purchase->id)
+                ->where('refund_method', '!=', 'credit')
+                ->sum('total_amount');
+            $refundable = max(0, round((float) $purchase->paid_amount - $alreadyRefunded, 2));
+
+            if ($totalAmount > $refundable + 0.01) {
+                throw ValidationException::withMessages([
+                    'refund_method' => 'This return is Rs. ' . number_format($totalAmount, 2)
+                        . ' but only Rs. ' . number_format($refundable, 2)
+                        . ' has been paid to the supplier on invoice ' . $purchase->invoice_no . ' that can be refunded in cash/bank/cheque.'
+                        . ' Choose "Credit" (reduces what you owe the supplier) instead.',
                 ]);
             }
         }
 
         try {
-            DB::transaction(function () use ($validated) {
-            $purchase = Purchase::find($validated['purchase_id']);
-
-            // Calculate totals
-            $subTotal = 0;
-            $totalDiscount = 0;
-            $totalTax = 0;
-            $itemsData = [];
-
-            foreach ($validated['items'] as $item) {
-                $itemTotal = $item['quantity'] * $item['unit_price'];
-                $itemDiscount = $item['discount'] ?? 0;
-                $itemTax = $item['tax'] ?? 0;
-                $totalPrice = $itemTotal - $itemDiscount + $itemTax;
-
-                $subTotal += $totalPrice;
-                $totalDiscount += $itemDiscount;
-                $totalTax += $itemTax;
-                $itemsData[] = $item;
-            }
-
-            $totalAmount = $subTotal - $totalDiscount + $totalTax;
-
+            DB::transaction(function () use ($validated, $purchase, $itemsData, $subTotal, $totalDiscount, $totalTax, $totalAmount) {
             // Create purchase return
             $purchaseReturn = PurchaseReturn::create([
                 'purchase_id' => $validated['purchase_id'],
@@ -121,15 +178,7 @@ class PurchaseReturnController extends Controller
 
             // Create return items
             foreach ($itemsData as $itemData) {
-                $purchaseReturn->items()->create([
-                    'purchase_item_id' => $itemData['purchase_item_id'],
-                    'product_id' => $itemData['product_id'],
-                    'quantity' => $itemData['quantity'],
-                    'unit_price' => $itemData['unit_price'],
-                    'discount' => $itemData['discount'] ?? 0,
-                    'tax' => $itemData['tax'] ?? 0,
-                    'total_price' => $itemData['total_price'],
-                ]);
+                $purchaseReturn->items()->create($itemData);
             }
 
             // Items now exist, so it's safe to apply stock + accounting.

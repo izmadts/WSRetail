@@ -94,6 +94,8 @@ class SaleController extends Controller
             'items.*.tax' => 'nullable|numeric|min:0',
         ]);
 
+        $this->assertVariantsBelong($validated['items']);
+
         // A user locked to one location (typically a POS Manager) can never
         // sell as another location, no matter what the submitted form said -
         // the hidden/hidden-away field on the client is a convenience, not
@@ -127,6 +129,22 @@ class SaleController extends Controller
             ->with('success', 'Sale created successfully! Stock and accounting updated.');
     }
 
+    /**
+     * A line's variant must be one of that line's product's variants - a
+     * mismatched pair moved one product's variant stock while booking the
+     * sale against another product.
+     */
+    private function assertVariantsBelong(array $items): void
+    {
+        foreach ($items as $i => $item) {
+            if (!empty($item['product_variant_id']) && !\App\Models\ProductVariant::where('id', $item['product_variant_id'])->where('product_id', $item['product_id'])->exists()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    "items.{$i}.product_variant_id" => 'The selected variant does not belong to that product.',
+                ]);
+            }
+        }
+    }
+
     private function storeSale(array $validated)
     {
         return DB::transaction(function () use ($validated) {
@@ -152,7 +170,7 @@ class SaleController extends Controller
                 ];
             }
 
-            $discountAmount = $validated['discount_type'] == 'percentage'
+            $discountAmount = ($validated['discount_type'] ?? 'fixed') === 'percentage'
                 ? ($subTotal * ($validated['discount'] ?? 0) / 100)
                 : ($validated['discount'] ?? 0);
 
@@ -419,12 +437,17 @@ class SaleController extends Controller
             'items.*.tax' => 'nullable|numeric|min:0',
         ]);
 
-        // Same rule as creation: a 'cash' sale posts its FULL total straight
-        // to Cash with nothing tracking any shortfall. This form doesn't
-        // collect a payment, so a sale that still owes money can't be
-        // (re)labeled 'cash' here - Add Payment is the only real way to
-        // settle it, or Credit is the correct term for it either way.
-        if ($validated['status'] !== 'draft' && $validated['payment_term'] === 'cash' && (float) $sale->due_amount > 0.01) {
+        $this->assertVariantsBelong($validated['items']);
+
+        // Same rule as creation for counter sales: a 'cash' sale is meant to be
+        // paid in full. This form doesn't collect a payment, so a counter sale
+        // that still owes money can't be (re)labeled 'cash' here - Add Payment
+        // settles it, or Credit is the right term. Storefront/Woo orders are
+        // cash-on-delivery by nature: they stay 'cash' while unpaid, and
+        // SaleService posts the unpaid part to Receivable, so they can still
+        // be edited.
+        $isOnlineOrder = in_array($sale->source, ['customer_app', 'woocommerce'], true);
+        if (!$isOnlineOrder && $validated['status'] !== 'draft' && $validated['payment_term'] === 'cash' && (float) $sale->due_amount > 0.01) {
             return back()->with('error', 'This sale still has an outstanding balance, so it cannot be set to Cash. Use Credit instead, or record the remaining payment first via Add Payment.');
         }
 
@@ -483,6 +506,17 @@ class SaleController extends Controller
     {
         if ($sale->status == 'paid') {
             return back()->with('error', 'Cannot delete a paid sale!');
+        }
+
+        // Deleting also wiped the payments already received, taking real
+        // money off the Cash/Bank books with no trace. A sale with payments
+        // or returns has to be undone through a Sales Return (which refunds
+        // properly) instead.
+        if ((float) $sale->paid_amount > 0.009 || $sale->payments()->exists()) {
+            return back()->with('error', 'This sale already has Rs. ' . number_format((float) $sale->paid_amount, 2) . ' received against it, so it cannot be deleted. Use a Sales Return to take the goods back and refund the customer.');
+        }
+        if (\App\Models\SalesReturn::where('sale_id', $sale->id)->exists()) {
+            return back()->with('error', 'This sale has a sales return recorded against it. Delete that return first.');
         }
 
         try {

@@ -18,15 +18,19 @@
                 <p class="mt-2 text-gray-600">Complete Setup Wizard</p>
             </div>
 
-            <div class="mt-8 space-y-4">
+            <div class="mt-8 space-y-3">
+                @foreach($requirements as [$label, $ok, $required])
                 <div class="flex items-center space-x-3">
-                    <div class="w-8 h-8 bg-green-500 rounded-full flex items-center justify-center text-white text-sm font-bold">✓</div>
-                    <span class="text-gray-700">PHP 8.1+ Required</span>
+                    @if($ok)
+                        <div class="w-8 h-8 bg-green-500 rounded-full flex items-center justify-center text-white text-sm font-bold">✓</div>
+                    @elseif($required)
+                        <div class="w-8 h-8 bg-red-500 rounded-full flex items-center justify-center text-white text-sm font-bold">✗</div>
+                    @else
+                        <div class="w-8 h-8 bg-yellow-500 rounded-full flex items-center justify-center text-white text-sm font-bold">!</div>
+                    @endif
+                    <span class="{{ $ok ? 'text-gray-700' : ($required ? 'text-red-700 font-medium' : 'text-yellow-700') }}">{{ $label }}{{ !$ok && !$required ? ' (recommended)' : '' }}</span>
                 </div>
-                <div class="flex items-center space-x-3">
-                    <div class="w-8 h-8 bg-green-500 rounded-full flex items-center justify-center text-white text-sm font-bold">✓</div>
-                    <span class="text-gray-700">MySQL Database Required</span>
-                </div>
+                @endforeach
                 <div class="flex items-center space-x-3">
                     <div class="w-8 h-8 bg-yellow-500 rounded-full flex items-center justify-center text-white text-sm font-bold">!</div>
                     <span class="text-gray-700">Please have your database credentials ready</span>
@@ -40,10 +44,14 @@
             @endif
 
             <div class="mt-8 border-t border-gray-200 pt-6">
-                <a href="{{ route('install.step1') }}" 
+                @if($ready)
+                <a href="{{ route('install.step1') }}"
                    class="w-full inline-flex justify-center py-3 px-4 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition-colors duration-200">
                     Start Installation →
                 </a>
+                @else
+                <p class="text-center text-sm text-red-700">Ask your hosting provider to enable the items marked ✗, then reload this page.</p>
+                @endif
             </div>
         </div>
     </div>

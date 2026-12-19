@@ -4,17 +4,20 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\StockAdjustment;
 use App\Models\StockMovement;
+use App\Support\StockTarget;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class StockAdjustmentController extends Controller
 {
     public function index()
     {
-        $adjustments = StockAdjustment::with('product', 'createdBy')
+        $adjustments = StockAdjustment::with('product', 'variant', 'createdBy')
             ->orderBy('created_at', 'desc')
             ->get();
         return view('admin.inventory.adjustments.index', compact('adjustments'));
@@ -22,7 +25,9 @@ class StockAdjustmentController extends Controller
 
     public function create()
     {
-        $products = Product::active()->orderBy('name')->get();
+        // Variants are loaded so a variant product can be adjusted per size/
+        // colour - its stock lives on the variant rows, not the product.
+        $products = Product::active()->with(['variants' => fn ($q) => $q->orderBy('id')])->orderBy('name')->get();
         return view('admin.inventory.adjustments.create', compact('products'));
     }
 
@@ -30,92 +35,77 @@ class StockAdjustmentController extends Controller
     {
         $validated = $request->validate([
             'product_id' => 'required|exists:products,id',
+            'product_variant_id' => 'nullable|exists:product_variants,id',
             'type' => 'required|in:in,out',
             'quantity' => 'required|numeric|min:0.01',
             'reason' => 'nullable|string|max:255',
             'notes' => 'nullable|string',
         ]);
 
+        $product = Product::findOrFail($validated['product_id']);
+        $variantId = $validated['product_variant_id'] ?? null;
+
+        if ($variantId && !ProductVariant::where('id', $variantId)->where('product_id', $product->id)->exists()) {
+            throw ValidationException::withMessages(['product_variant_id' => 'That variant does not belong to the selected product.']);
+        }
+
+        // A variant product keeps its stock on each variant (unless it's a
+        // shared-stock product, whose stock is the bulk product itself), so
+        // adjusting the parent would change a number nothing else reads.
+        if (!$variantId && $product->has_variants && !$product->use_shared_stock) {
+            throw ValidationException::withMessages(['product_variant_id' => "\"{$product->name}\" has variants - choose which variant (size/colour) to adjust."]);
+        }
+
         try {
-            DB::transaction(function () use ($validated) {
-            // Locked for the duration of the transaction so two adjustments
-            // submitted for the same product at nearly the same moment
-            // can't both read the same starting stock and both pass the
-            // sufficiency check below.
-            $product = Product::where('id', $validated['product_id'])->lockForUpdate()->firstOrFail();
+            DB::transaction(function () use ($validated, $product, $variantId) {
+                $quantity = round((float) $validated['quantity'], 2);
 
-            // =============================================
-            // FIX: Use proper decimal handling with bcmath
-            // =============================================
-            
-            // Get current stock with proper decimal
-            $oldStock = (float) $product->current_stock;
-            $quantity = (float) $validated['quantity'];
-            
-            // Use bcmath for precise calculations (if available)
-            if (function_exists('bcadd')) {
-                // Precise decimal operations
-                if ($validated['type'] == 'in') {
-                    $newStock = (float) bcadd((string) $oldStock, (string) $quantity, 2);
-                } else {
-                    if ($oldStock < $quantity) {
-                        throw new \Exception('Insufficient stock! Available: ' . number_format($oldStock, 2));
-                    }
-                    $newStock = (float) bcsub((string) $oldStock, (string) $quantity, 2);
+                // Locks the row that actually holds the stock for the rest of
+                // the transaction, so two adjustments at the same moment can't
+                // both pass the "enough stock" check.
+                $moved = StockTarget::move($product->id, $variantId, $validated['type'] === 'in' ? $quantity : -$quantity);
+                if (!$moved) {
+                    throw new \Exception('The selected item no longer exists.');
                 }
-            } else {
-                // Fallback: Use round to fix floating point
-                if ($validated['type'] == 'in') {
-                    $newStock = round($oldStock + $quantity, 2);
-                } else {
-                    if ($oldStock < $quantity) {
-                        throw new \Exception('Insufficient stock! Available: ' . number_format($oldStock, 2));
-                    }
-                    $newStock = round($oldStock - $quantity, 2);
-                }
-            }
+                [, $oldStock, $newStock] = $moved;
 
-            // Update product stock
-            $product->current_stock = $newStock;
-            $product->save();
+                $adjustment = StockAdjustment::create([
+                    'product_id' => $product->id,
+                    'product_variant_id' => $variantId,
+                    'type' => $validated['type'],
+                    'quantity' => $quantity,
+                    'stock_before' => $oldStock,
+                    'stock_after' => $newStock,
+                    'reason' => $validated['reason'] ?? null,
+                    'notes' => $validated['notes'] ?? null,
+                    'created_by' => Auth::id(),
+                ]);
 
-            // Create adjustment record
-            $adjustment = StockAdjustment::create([
-                'product_id' => $product->id,
-                'type' => $validated['type'],
-                'quantity' => $quantity,
-                'stock_before' => $oldStock,
-                'stock_after' => $newStock,
-                'reason' => $validated['reason'] ?? null,
-                'notes' => $validated['notes'] ?? null,
-                'created_by' => Auth::id(),
-            ]);
+                // reference_id ties this movement back to the adjustment that
+                // caused it, so destroy() can find and reverse the right one.
+                // unit_price is the current cost - the same value the ledger
+                // entry posted below uses.
+                $unitPrice = StockTarget::unitCost($product->id, $variantId);
+                StockMovement::create([
+                    'product_id' => $product->id,
+                    'product_variant_id' => $variantId,
+                    'type' => $validated['type'],
+                    'reference_type' => 'adjustment',
+                    'reference_id' => $adjustment->id,
+                    'quantity' => $quantity,
+                    'unit_price' => $unitPrice,
+                    'total_price' => round($quantity * $unitPrice, 2),
+                    'stock_before' => $oldStock,
+                    'stock_after' => $newStock,
+                    'notes' => $validated['reason'] ?? 'Stock adjustment',
+                ]);
 
-            // reference_id ties this movement back to the adjustment that
-            // caused it, so destroy() can find and reverse the right one.
-            // unit_price/total_price use the product's current cost, so
-            // there's a real value on record (needed for the ledger entry
-            // posted below, and for the movement history to mean anything).
-            $unitPrice = (float) $product->purchase_price;
-            StockMovement::create([
-                'product_id' => $product->id,
-                'type' => $validated['type'],
-                'reference_type' => 'adjustment',
-                'reference_id' => $adjustment->id,
-                'quantity' => $quantity,
-                'unit_price' => $unitPrice,
-                'total_price' => round($quantity * $unitPrice, 2),
-                'stock_before' => $oldStock,
-                'stock_after' => $newStock,
-                'notes' => $validated['reason'] ?? 'Stock adjustment'
-            ]);
-
-            $adjustment->postAccounting();
+                $adjustment->postAccounting();
             });
         } catch (\Exception $e) {
-            // Catches the insufficient-stock guard above and any
-            // chart-of-accounts issue from postAccounting() - without this
-            // they surfaced as a raw 500 error page.
+            // Catches the not-enough-stock guard and any chart-of-accounts
+            // issue from postAccounting() - without this they surfaced as a
+            // raw 500 error page.
             return back()->with('error', $e->getMessage())->withInput();
         }
 
@@ -127,32 +117,22 @@ class StockAdjustmentController extends Controller
     {
         try {
             DB::transaction(function () use ($adjustment) {
-            $product = Product::where('id', $adjustment->product_id)->lockForUpdate()->firstOrFail();
-            $oldStock = (float) $product->current_stock;
-            $quantity = (float) $adjustment->quantity;
-
-            // Reverse the effect: an "in" adjustment added stock, so
-            // deleting it removes that stock again (and vice versa for
-            // "out"). Deleting the record without this left stock
-            // permanently drifted from what was actually adjusted.
-            if ($adjustment->type == 'in') {
-                if ($oldStock < $quantity) {
-                    throw new \Exception("Cannot delete: reversing this adjustment would take {$product->name}'s stock negative (some of it may have been sold or moved since).");
+                // Reverse the effect on the same row it changed: an "in"
+                // adjustment added stock, so deleting it removes that stock
+                // again (and vice versa for "out").
+                $quantity = (float) $adjustment->quantity;
+                try {
+                    StockTarget::move($adjustment->product_id, $adjustment->product_variant_id, $adjustment->type === 'in' ? -$quantity : $quantity);
+                } catch (\Exception $e) {
+                    throw new \Exception('Cannot delete: reversing this adjustment would take stock negative (some of it may have been sold or moved since). ' . $e->getMessage());
                 }
-                $newStock = function_exists('bcsub') ? (float) bcsub((string) $oldStock, (string) $quantity, 2) : round($oldStock - $quantity, 2);
-            } else {
-                $newStock = function_exists('bcadd') ? (float) bcadd((string) $oldStock, (string) $quantity, 2) : round($oldStock + $quantity, 2);
-            }
 
-            $product->current_stock = $newStock;
-            $product->save();
+                StockMovement::where('reference_type', 'adjustment')
+                    ->where('reference_id', $adjustment->id)
+                    ->delete();
 
-            StockMovement::where('reference_type', 'adjustment')
-                ->where('reference_id', $adjustment->id)
-                ->delete();
-
-            $adjustment->reverseAccounting();
-            $adjustment->delete();
+                $adjustment->reverseAccounting();
+                $adjustment->delete();
             });
         } catch (\Exception $e) {
             return back()->with('error', $e->getMessage());

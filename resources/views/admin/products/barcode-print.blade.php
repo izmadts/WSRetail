@@ -71,7 +71,12 @@
                     try {
                         JsBarcode(el, value, { format: 'CODE128', width: 1.3, height: 28, fontSize: 9, margin: 2 });
                     } catch (e2) {
-                        el.outerHTML = '<p style="font-size:9px;color:#c00;">Invalid code: ' + value + '</p>';
+                        // textContent, not HTML: the code is product data and
+                        // must never be parsed as markup.
+                        const msg = document.createElement('p');
+                        msg.style.cssText = 'font-size:9px;color:#c00;';
+                        msg.textContent = 'Invalid code: ' + value;
+                        el.replaceWith(msg);
                     }
                 }
             });

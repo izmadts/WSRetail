@@ -10,6 +10,7 @@ class PurchaseReturnItem extends Model
         'purchase_return_id',
         'purchase_item_id',
         'product_id',
+        'product_variant_id',
         'quantity',
         'unit_price',
         'discount',
@@ -38,5 +39,10 @@ class PurchaseReturnItem extends Model
     public function product()
     {
         return $this->belongsTo(Product::class);
+    }
+
+    public function variant()
+    {
+        return $this->belongsTo(ProductVariant::class, 'product_variant_id');
     }
 }

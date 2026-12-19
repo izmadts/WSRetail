@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use App\Support\StockTarget;
 use App\Traits\AccountingTrait;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
@@ -87,24 +88,23 @@ class PurchaseReturn extends Model
 
         DB::transaction(function () {
             foreach ($this->items as $item) {
-                // Locked for the duration of the transaction so a concurrent
-                // sale/purchase of the same product can't interleave with
-                // this read-modify-write.
-                $product = Product::where('id', $item->product_id)->lockForUpdate()->first();
-                if (!$product) {
+                // Takes the stock from the same row the purchase added it to
+                // (the variant for a variant line) - it used to always hit
+                // the parent product, so a variant return was refused as
+                // "would take stock negative". Locked by StockTarget.
+                try {
+                    $moved = StockTarget::move($item->product_id, $item->product_variant_id, -(float) $item->quantity);
+                } catch (\Exception $e) {
+                    throw new \Exception('Cannot return: ' . $e->getMessage());
+                }
+                if (!$moved) {
                     continue;
                 }
-
-                if ($product->current_stock < $item->quantity) {
-                    throw new \Exception("Cannot return: would take {$product->name}'s stock negative. Available: {$product->current_stock}, Returning: {$item->quantity}.");
-                }
-
-                $stockBefore = $product->current_stock;
-                $product->current_stock -= $item->quantity;
-                $product->save();
+                [, $stockBefore, $stockAfter] = $moved;
 
                 StockMovement::create([
-                    'product_id' => $product->id,
+                    'product_id' => $item->product_id,
+                    'product_variant_id' => $item->product_variant_id,
                     'type' => 'out',
                     'reference_type' => 'purchase_return',
                     'reference_id' => $this->id,
@@ -112,7 +112,7 @@ class PurchaseReturn extends Model
                     'unit_price' => $item->unit_price,
                     'total_price' => $item->total_price,
                     'stock_before' => $stockBefore,
-                    'stock_after' => $product->current_stock,
+                    'stock_after' => $stockAfter,
                     'notes' => "Purchase Return #{$this->return_no}"
                 ]);
             }
@@ -136,7 +136,9 @@ class PurchaseReturn extends Model
         }
 
         $purchase->refunded_amount = (float) $purchase->refunded_amount + (float) $this->total_amount;
-        $purchase->due_amount = $purchase->total_amount - $purchase->paid_amount - $purchase->refunded_amount;
+        // Only a credit return reduces what is due; this also moves the
+        // status (a return that clears the balance used to stay "Partial").
+        $purchase->refreshDueAndStatus();
         $purchase->saveQuietly();
     }
 
@@ -151,7 +153,7 @@ class PurchaseReturn extends Model
         }
 
         $purchase->refunded_amount = max(0, (float) $purchase->refunded_amount - (float) $this->total_amount);
-        $purchase->due_amount = $purchase->total_amount - $purchase->paid_amount - $purchase->refunded_amount;
+        $purchase->refreshDueAndStatus(false, $this->id); // this return is still in the table while it's being deleted
         $purchase->saveQuietly();
     }
 
@@ -171,11 +173,7 @@ class PurchaseReturn extends Model
 
         DB::transaction(function () {
             foreach ($this->items as $item) {
-                $product = Product::where('id', $item->product_id)->lockForUpdate()->first();
-                if ($product) {
-                    $product->current_stock += $item->quantity;
-                    $product->save();
-                }
+                StockTarget::move($item->product_id, $item->product_variant_id, (float) $item->quantity);
             }
 
             StockMovement::where('reference_type', 'purchase_return')

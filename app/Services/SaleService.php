@@ -160,8 +160,7 @@ class SaleService
             ]);
 
             $sale->paid_amount = $sale->paid_amount + $amount;
-            $sale->due_amount = $sale->total_amount - $sale->paid_amount;
-            $sale->status = $sale->due_amount <= 0 ? 'paid' : 'partial';
+            $sale->refreshDueAndStatus(true); // credit returns still reduce what is due
             $sale->save();
 
             $this->postPaymentAccounting($sale, $amount, $method);
@@ -216,9 +215,22 @@ class SaleService
         return [Product::where('id', $item->product_id)->lockForUpdate()->first(), floatval($item->quantity)];
     }
 
+    /**
+     * A storefront order placed while "Allow backorders" is on was accepted
+     * with no stock on hand on purpose, so confirming it must not fail the
+     * stock check - stock goes negative until the goods are purchased.
+     * Admin/POS sales keep the strict check.
+     */
+    private function allowsBackorder(Sale $sale): bool
+    {
+        return $sale->source === 'customer_app'
+            && \App\Models\Setting::get('storefront_allow_backorders', '0') === '1';
+    }
+
     private function updateStock(Sale $sale)
     {
         $sharedStockProducts = [];
+        $allowBackorder = $this->allowsBackorder($sale);
 
         foreach ($sale->items as $item) {
             // Locked for the duration of the enclosing transaction so two
@@ -228,7 +240,7 @@ class SaleService
             // oversell into negative stock).
             [$stockable, $quantity] = $this->resolveStockTarget($item);
             if ($stockable) {
-                if ($stockable->current_stock < $quantity) {
+                if ($stockable->current_stock < $quantity && !$allowBackorder) {
                     $label = $stockable instanceof \App\Models\ProductVariant ? $stockable->label : $stockable->name;
                     throw new \Exception("Insufficient stock for product: {$label}. Available: {$stockable->current_stock}, Required: {$quantity}");
                 }
@@ -317,26 +329,55 @@ class SaleService
             throw new \Exception("Cannot post sale accounting: required chart-of-accounts entries (1030/4010) not found for sale #{$sale->id}.");
         }
 
-        $debitAccount = $sale->payment_term == 'cash' ? $cashAccount : $receivableAccount;
-        if (!$debitAccount) {
-            throw new \Exception("Cannot post sale accounting: required chart-of-accounts entry (" . ($sale->payment_term == 'cash' ? '1010' : '1040') . ") not found for sale #{$sale->id}.");
+        if (!$receivableAccount || !$cashAccount) {
+            throw new \Exception("Cannot post sale accounting: required chart-of-accounts entries (1010/1040) not found for sale #{$sale->id}.");
         }
 
-        $entries = [
-            [
-                'account_id' => $debitAccount->id,
+        // Only money actually in hand can be debited to Cash. A cash-term
+        // sale used to debit Cash for its FULL total at posting, even when
+        // nothing had been paid yet - every storefront COD order (always
+        // payment_term 'cash', paid 0) overstated Cash by its whole total on
+        // confirm. Now whatever isn't paid yet goes to Receivable, exactly
+        // like a credit sale, and postPaymentAccounting() draws it down as
+        // real payments arrive.
+        //
+        // Payments that already posted their own 'sale_payment' entry are
+        // not counted again here, so a repost (edit, Reconcile) of a sale
+        // whose payments are already on the books gives the same result.
+        $postedPayments = (float) JournalEntry::where('reference_type', 'sale_payment')
+            ->where('reference_id', $sale->id)
+            ->where('type', 'debit')
+            ->sum('amount');
+        $paidNow = $sale->payment_term == 'cash'
+            ? max(0, round((float) $sale->paid_amount - $postedPayments, 2))
+            : 0.0;
+        $paidNow = min($paidNow, round((float) $sale->total_amount, 2));
+        $dueNow = round((float) $sale->total_amount - $paidNow, 2);
+
+        $entries = [];
+        if ($paidNow > 0.009) {
+            $entries[] = [
+                'account_id' => $cashAccount->id,
                 'type' => 'debit',
-                'amount' => $sale->total_amount,
-                'description' => $sale->payment_term == 'cash'
-                    ? "Cash Sale #{$sale->invoice_no}"
-                    : "Credit Sale #{$sale->invoice_no}" . ($sale->customer ? " - Customer: {$sale->customer->name}" : ''),
-            ],
-            [
-                'account_id' => $revenueAccount->id,
-                'type' => 'credit',
-                'amount' => $sale->total_amount,
-                'description' => "Sale Revenue #{$sale->invoice_no}",
-            ],
+                'amount' => $paidNow,
+                'description' => "Cash Sale #{$sale->invoice_no}",
+            ];
+        }
+        if ($dueNow > 0.009 || $paidNow <= 0.009) { // a Rs 0 sale still gets its pair of rows
+            $entries[] = [
+                'account_id' => $receivableAccount->id,
+                'type' => 'debit',
+                'amount' => $dueNow,
+                'description' => ($sale->payment_term == 'cash' ? "Sale #{$sale->invoice_no} - payment still due" : "Credit Sale #{$sale->invoice_no}")
+                    . ($sale->customer ? " - Customer: {$sale->customer->name}" : ''),
+            ];
+        }
+
+        $entries[] = [
+            'account_id' => $revenueAccount->id,
+            'type' => 'credit',
+            'amount' => $sale->total_amount,
+            'description' => "Sale Revenue #{$sale->invoice_no}",
         ];
 
         // COGS: debit expense, credit inventory for the cost of goods sold.
@@ -383,22 +424,32 @@ class SaleService
 
     private function postPaymentAccounting(Sale $sale, $amount, $method = 'cash', $date = null)
     {
-        // Cash sales already debited Cash directly at creation - a payment
-        // against a cash sale would double count it, so only credit sales
-        // (which debited Receivable instead) post here.
-        if ($sale->payment_term !== 'credit') {
-            return;
-        }
-
         // Guards against posting a payment (Dr Cash / Cr Receivable) for a
         // sale whose own Dr Receivable / Cr Revenue entry was never posted
         // (e.g. still 'draft') - that would credit down a receivable
-        // balance that was never actually debited up.
+        // balance that was never actually debited up. A cash-term draft is
+        // left alone: postAccounting() debits Cash for what was paid once
+        // it's confirmed.
         $hasBaseEntry = JournalEntry::where('reference_type', 'sale')
             ->where('reference_id', $sale->id)
             ->exists();
         if (!$hasBaseEntry) {
+            if ($sale->payment_term !== 'credit') {
+                return;
+            }
             throw new \Exception("Cannot record payment: Sale #{$sale->invoice_no} has not been confirmed/posted yet.");
+        }
+
+        // Only a sale that posted a Receivable leg has anything to collect.
+        // Older cash sales debited Cash for the full total at posting, so a
+        // payment against one of those must not post again.
+        $hasReceivableLeg = JournalEntry::where('reference_type', 'sale')
+            ->where('reference_id', $sale->id)
+            ->where('account_id', Account::where('code', '1040')->value('id'))
+            ->where('type', 'debit')
+            ->exists();
+        if (!$hasReceivableLeg) {
+            return;
         }
 
         // Routes to Cash(1010) or Bank(1020) based on the payment method the
@@ -476,10 +527,8 @@ class SaleService
         DB::transaction(function () use ($sale) {
             $this->deleteJournalEntries($sale, 'sale_payment');
 
-            if ($sale->payment_term !== 'credit') {
-                return;
-            }
-
+            // postPaymentAccounting() itself skips a sale that never posted a
+            // Receivable leg (an older cash sale paid in full at posting).
             foreach ($sale->payments()->orderBy('payment_date')->get() as $payment) {
                 $this->postPaymentAccounting($sale, $payment->amount, $payment->payment_method, $payment->payment_date);
             }
