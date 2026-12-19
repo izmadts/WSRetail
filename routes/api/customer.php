@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\Customer\PaymentMethodController;
 use App\Http\Controllers\Api\Customer\AppearanceController;
 use App\Http\Controllers\Api\Customer\ReviewController;
 use App\Http\Controllers\Api\Customer\LandingPageController;
+use App\Http\Controllers\Api\Customer\LaunchSignupController;
 
 // ============================================================
 // CUSTOMER / STOREFRONT API - /api/v1/customer/*
@@ -72,6 +73,12 @@ Route::prefix('customer')->name('api.customer.')->group(function () {
     Route::post('/public/checkout/quote', [OrderController::class, 'quote'])
         ->middleware('throttle:60,1')
         ->name('checkout.quote');
+
+    // Coming soon page (Settings > Ecommerce > Coming Soon): "tell me when
+    // you open". Only accepted while coming soon mode is on.
+    Route::post('/public/launch-signups', [LaunchSignupController::class, 'store'])
+        ->middleware('throttle:10,1,launch-signups')
+        ->name('launch-signups.store');
 
     // ---- Authenticated as one specific customer + must be active ----
     Route::middleware(['auth:sanctum', 'customer.active'])->group(function () {

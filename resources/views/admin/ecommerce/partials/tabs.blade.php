@@ -4,6 +4,10 @@
             class="px-4 py-2.5 text-sm font-medium border-b-2 transition-colors duration-150 {{ request()->routeIs('admin.settings.ecommerce.store*') ? 'border-purple-600 text-purple-600' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
             <i class="fas fa-store mr-1"></i> Store
         </a>
+        <a href="{{ route('admin.settings.ecommerce.coming-soon') }}"
+            class="px-4 py-2.5 text-sm font-medium border-b-2 transition-colors duration-150 {{ request()->routeIs('admin.settings.ecommerce.coming-soon*') ? 'border-purple-600 text-purple-600' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
+            <i class="fas fa-hourglass-half mr-1"></i> Coming Soon @if(\App\Support\ComingSoon::enabled())<span class="ml-1 inline-block px-1.5 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-700">ON</span>@endif
+        </a>
         <a href="{{ route('admin.settings.ecommerce.payment') }}"
             class="px-4 py-2.5 text-sm font-medium border-b-2 transition-colors duration-150 {{ request()->routeIs('admin.settings.ecommerce.payment*') ? 'border-purple-600 text-purple-600' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
             <i class="fas fa-credit-card mr-1"></i> Payment

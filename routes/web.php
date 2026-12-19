@@ -605,6 +605,12 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,manager,
             Route::get('/store', [EcommerceSettingsController::class, 'store'])->name('store');
             Route::post('/store', [EcommerceSettingsController::class, 'updateStore'])->name('store.update');
 
+            Route::get('/coming-soon', [\App\Http\Controllers\Admin\ComingSoonSettingsController::class, 'edit'])->name('coming-soon');
+            Route::post('/coming-soon', [\App\Http\Controllers\Admin\ComingSoonSettingsController::class, 'update'])->name('coming-soon.update');
+            Route::post('/coming-soon/preview-key', [\App\Http\Controllers\Admin\ComingSoonSettingsController::class, 'regeneratePreviewKey'])->name('coming-soon.preview-key');
+            Route::get('/coming-soon/signups.csv', [\App\Http\Controllers\Admin\ComingSoonSettingsController::class, 'exportSignups'])->name('coming-soon.signups.export');
+            Route::delete('/coming-soon/signups/{signup}', [\App\Http\Controllers\Admin\ComingSoonSettingsController::class, 'destroySignup'])->name('coming-soon.signups.destroy');
+
             Route::get('/payment', [EcommerceSettingsController::class, 'payment'])->name('payment');
             Route::post('/payment', [EcommerceSettingsController::class, 'storePaymentMethod'])->name('payment.store');
             Route::put('/payment/{paymentMethod}', [EcommerceSettingsController::class, 'updatePaymentMethod'])->name('payment.update');

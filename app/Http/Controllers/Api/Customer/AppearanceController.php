@@ -64,6 +64,8 @@ class AppearanceController extends ApiController
             // Reviews, coupons, prepaid discount and checkout upsell
             // (Settings > Ecommerce > Reviews / Offers).
             'sales' => \App\Support\SalesSettings::forApi(),
+            // Launch page in place of the shop (Settings > Ecommerce > Coming Soon).
+            'coming_soon' => \App\Support\ComingSoon::forApi(),
         ]);
     }
 }

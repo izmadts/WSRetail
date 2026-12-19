@@ -346,6 +346,13 @@ JSON,
             ])
 
             @include('admin.system._endpoint', [
+                'base' => '/api/v1/customer', 'method' => 'POST', 'path' => '/public/launch-signups', 'auth' => false,
+                'description' => 'Coming soon page: a visitor leaves a number to hear when the store opens (Settings > Ecommerce > Coming Soon > Waiting list). Accepted only while coming soon mode and sign-ups are on; the same number twice updates one row. GET /appearance carries coming_soon {enabled, title, message, secondary_text, launch_at, signups_enabled, image_url, video_desktop_url, video_mobile_url, preview_key_sha256}: a storefront shows the full shop to a visitor whose ?preview= value hashes (SHA-256) to preview_key_sha256.',
+                'body' => ['phone' => 'string, required', 'name' => 'string, optional', 'city' => 'string, optional'],
+                'response' => '{ "success": true, "message": "Thank you! We will message you when we open.", "data": { "phone": "03001234567" } }',
+            ])
+
+            @include('admin.system._endpoint', [
                 'base' => '/api/v1/customer', 'method' => 'GET', 'path' => '/public/products/{id}/reviews', 'auth' => false,
                 'description' => 'Published reviews of a product, newest first, with summary {average, count, breakdown}. Product listings also carry rating {average, count}.',
                 'query' => ['page' => 'integer, optional', 'per_page' => 'integer, optional, max 50'],
