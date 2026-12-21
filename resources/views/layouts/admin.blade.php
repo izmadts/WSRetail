@@ -428,8 +428,11 @@
                         class="w-9 h-9 flex items-center justify-center rounded-lg text-red-500 hover:text-red-700 hover:bg-red-50">
                         <i class="fas fa-heartbeat"></i>
                     </a>
+                    @endif
 
-                    <!-- Buy This Software -->
+                    {{-- Buy This Software: only on the owner's demo (Settings > General > Demo Mode).
+                         Licensed client installs never see it; unlicensed ones get the form on the license page. --}}
+                    @if(($demoMode ?? false) && auth()->user() && auth()->user()->isAdmin())
                     <button type="button" @click="$store.wserpUi.buyOpen = true" title="Buy this software"
                         class="hidden sm:flex items-center gap-1.5 h-9 px-3 rounded-lg bg-amber-500 text-white text-sm font-medium hover:bg-amber-600 transition-colors duration-150">
                         <i class="fas fa-tag"></i>
@@ -618,7 +621,7 @@
             <!-- ========================================== -->
             <!-- BUY THIS SOFTWARE -->
             <!-- ========================================== -->
-            @if(auth()->user() && auth()->user()->isAdmin())
+            @if(($demoMode ?? false) && auth()->user() && auth()->user()->isAdmin())
             <div x-show="$store.wserpUi.buyOpen" x-cloak
                 @keydown.escape.window="$store.wserpUi.buyOpen = false"
                 class="fixed inset-0 z-[60] overflow-y-auto" style="display: none;">
