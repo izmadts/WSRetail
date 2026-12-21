@@ -353,6 +353,12 @@ JSON,
             ])
 
             @include('admin.system._endpoint', [
+                'base' => '/api/v1/customer', 'method' => 'GET', 'path' => '/policies/{slug}', 'auth' => false,
+                'description' => 'A store policy page (Settings > Ecommerce > Policies). slug is return-policy, shipping-policy, privacy-policy or terms; 404 when that policy has no text. content is plain text: "## " starts a heading line, "- " a list item, a blank line a new paragraph. GET /appearance carries policies [{slug, title}] for the footer links.',
+                'response' => '{ "success": true, "data": { "slug": "return-policy", "title": "Return & Refund Policy", "content": "## Returns\n\nWithin 7 days...", "updated_at": "2026-12-21" } }',
+            ])
+
+            @include('admin.system._endpoint', [
                 'base' => '/api/v1/customer', 'method' => 'GET', 'path' => '/public/products/{id}/reviews', 'auth' => false,
                 'description' => 'Published reviews of a product, newest first, with summary {average, count, breakdown}. Product listings also carry rating {average, count}.',
                 'query' => ['page' => 'integer, optional', 'per_page' => 'integer, optional, max 50'],

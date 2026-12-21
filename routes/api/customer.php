@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\Customer\AppearanceController;
 use App\Http\Controllers\Api\Customer\ReviewController;
 use App\Http\Controllers\Api\Customer\LandingPageController;
 use App\Http\Controllers\Api\Customer\LaunchSignupController;
+use App\Http\Controllers\Api\Customer\PolicyController;
 
 // ============================================================
 // CUSTOMER / STOREFRONT API - /api/v1/customer/*
@@ -44,6 +45,12 @@ Route::prefix('customer')->name('api.customer.')->group(function () {
     Route::get('/appearance', [AppearanceController::class, 'show'])
         ->middleware('throttle:120,1')
         ->name('appearance.show');
+
+    // Store policy pages (Settings > Ecommerce > Policies).
+    Route::get('/policies/{slug}', [PolicyController::class, 'show'])
+        ->middleware('throttle:120,1')
+        ->where('slug', '[a-z-]+')
+        ->name('policies.show');
 
     Route::get('/public/categories', [CategoryController::class, 'index'])
         ->middleware('throttle:120,1')

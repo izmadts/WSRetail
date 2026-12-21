@@ -66,6 +66,9 @@ class AppearanceController extends ApiController
             'sales' => \App\Support\SalesSettings::forApi(),
             // Launch page in place of the shop (Settings > Ecommerce > Coming Soon).
             'coming_soon' => \App\Support\ComingSoon::forApi(),
+            // Footer links to the policy pages that have text
+            // (Settings > Ecommerce > Policies). Text: GET /policies/{slug}.
+            'policies' => \App\Support\StorePolicies::forApi(),
         ]);
     }
 }

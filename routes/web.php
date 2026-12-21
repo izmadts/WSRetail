@@ -626,6 +626,9 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'role:admin,manager,
             Route::post('/shipping/leopards/connect', [ShipmentController::class, 'connectLeopards'])->middleware('licensed.module:courier')->name('shipping.leopards.connect');
             Route::post('/shipping/leopards/disconnect', [ShipmentController::class, 'disconnectLeopards'])->middleware('licensed.module:courier')->name('shipping.leopards.disconnect');
 
+            Route::get('/policies', [\App\Http\Controllers\Admin\PolicySettingsController::class, 'edit'])->name('policies');
+            Route::post('/policies', [\App\Http\Controllers\Admin\PolicySettingsController::class, 'update'])->name('policies.update');
+
             Route::get('/appearance', [AppearanceSettingsController::class, 'edit'])->name('appearance');
             Route::post('/appearance', [AppearanceSettingsController::class, 'update'])->name('appearance.update');
 
