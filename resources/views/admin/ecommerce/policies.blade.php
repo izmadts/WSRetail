@@ -7,10 +7,6 @@
 @include('admin.settings.partials.tabs')
 @include('admin.ecommerce.partials.tabs')
 
-@if (session('success'))
-    <div class="rounded-xl bg-green-50 border border-green-200 text-green-800 px-4 py-3 text-sm mb-6 max-w-3xl">{{ session('success') }}</div>
-@endif
-
 @php
     $input = 'w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500';
 @endphp
